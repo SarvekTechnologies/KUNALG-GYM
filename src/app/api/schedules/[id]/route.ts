@@ -1,0 +1,109 @@
+import { NextResponse, type NextRequest } from 'next/server';
+import { jsonError, withAuth } from '@/lib/api-handler';
+import { getSupabaseAdmin } from '@/lib/supabase-server';
+
+export async function PATCH(
+  req: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  return withAuth(req, async (userId) => {
+    const { id } = await context.params;
+    const sb = getSupabaseAdmin();
+
+    const { data: existing } = await sb
+      .from('workout_schedules')
+      .select('*')
+      .eq('id', id)
+      .eq('user_id', userId)
+      .maybeSingle();
+
+    if (!existing) {
+      return jsonError('Schedule entry not found', 404);
+    }
+
+    const body = await req.json().catch(() => ({}));
+    const { scheduled_date, workout_day_id, title, category, status, notes, assigned_exercise_ids } = body || {};
+
+    let nextTitle = typeof title === 'string' && title.trim() ? title.trim().slice(0, 80) : existing.title;
+    let nextCat = typeof category === 'string' && category.trim() ? category.trim().slice(0, 40) : existing.category;
+    let nextDayId = existing.workout_day_id;
+
+    if (workout_day_id !== undefined) {
+      if (!workout_day_id) {
+        nextDayId = null;
+      } else {
+        const { data: day } = await sb
+          .from('workout_days')
+          .select('id, name, category')
+          .eq('id', workout_day_id)
+          .eq('user_id', userId)
+          .maybeSingle();
+        if (day) {
+          nextDayId = day.id;
+          if (!title) nextTitle = day.name;
+          if (!category) nextCat = day.category;
+        }
+      }
+    }
+
+    const { data: updated, error } = await sb
+      .from('workout_schedules')
+      .update({
+        scheduled_date:
+          typeof scheduled_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(scheduled_date)
+            ? scheduled_date
+            : existing.scheduled_date,
+        workout_day_id: nextDayId,
+        title: nextTitle,
+        category: nextCat,
+        status: ['planned', 'rest', 'missed', 'completed'].includes(status) ? status : existing.status,
+        notes: typeof notes === 'string' ? notes.slice(0, 300) : existing.notes,
+        assigned_exercise_ids_json: Array.isArray(assigned_exercise_ids)
+          ? assigned_exercise_ids
+          : existing.assigned_exercise_ids_json,
+      })
+      .eq('id', existing.id)
+      .eq('user_id', userId)
+      .select()
+      .single();
+
+    if (error) throw error;
+    return NextResponse.json({
+      ...updated,
+      assigned_exercise_ids_json:
+        typeof updated.assigned_exercise_ids_json === 'string'
+          ? updated.assigned_exercise_ids_json
+          : JSON.stringify(updated.assigned_exercise_ids_json || []),
+    });
+  });
+}
+
+export async function DELETE(
+  req: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  return withAuth(req, async (userId) => {
+    const { id } = await context.params;
+    const sb = getSupabaseAdmin();
+
+    const { data: existing } = await sb
+      .from('workout_schedules')
+      .select('id')
+      .eq('id', id)
+      .eq('user_id', userId)
+      .maybeSingle();
+
+    if (!existing) {
+      return jsonError('Schedule entry not found', 404);
+    }
+
+    const { error } = await sb
+      .from('workout_schedules')
+      .delete()
+      .eq('id', id)
+      .eq('user_id', userId);
+    if (error) throw error;
+
+    return NextResponse.json({ deleted: true });
+  });
+}

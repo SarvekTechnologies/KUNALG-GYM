@@ -1,0 +1,3 @@
+{
+  "/api/sessions/[id]/sets/[setId]/route": "app/api/sessions/[id]/sets/[setId]/route.js"
+}

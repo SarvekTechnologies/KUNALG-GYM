@@ -1,0 +1,3 @@
+{
+  "/api/progress/[exerciseId]/route": "app/api/progress/[exerciseId]/route.js"
+}

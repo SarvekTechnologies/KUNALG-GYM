@@ -1,0 +1,3 @@
+{
+  "/api/splits/[id]/route": "app/api/splits/[id]/route.js"
+}

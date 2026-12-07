@@ -1,0 +1,6 @@
+{
+  "name": "Kunal's Gym Tracker",
+  "description": "Personal strength training, progressive overload, exercise history, gym attendance, workout planning, and nutrition companion. CHAL KUNAL, TU KAR LEGA!",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

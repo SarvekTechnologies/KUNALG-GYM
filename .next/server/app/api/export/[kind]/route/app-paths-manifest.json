@@ -1,0 +1,3 @@
+{
+  "/api/export/[kind]/route": "app/api/export/[kind]/route.js"
+}

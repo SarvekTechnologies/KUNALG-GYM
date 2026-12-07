@@ -1,0 +1,3 @@
+{
+  "/api/auth/auto-session/route": "app/api/auth/auto-session/route.js"
+}
