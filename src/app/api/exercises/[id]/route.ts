@@ -56,12 +56,14 @@ export async function DELETE(req: NextRequest, context: { params: Promise<{ id: 
     if (error) throw error;
     if (!existing) return jsonError('Exercise not found', 404);
 
-    const { count } = await sb
+    const { data: usedRows, error: usedErr } = await sb
       .from('session_exercises')
-      .select('id', { count: 'exact', head: true })
-      .eq('exercise_id', id);
+      .select('id')
+      .eq('exercise_id', id)
+      .limit(1);
+    if (usedErr) throw usedErr;
 
-    if ((count ?? 0) > 0) {
+    if (usedRows && usedRows.length > 0) {
       return jsonError(
         'Cannot delete an exercise that has workout session history. Remove it from workout templates instead.',
         409

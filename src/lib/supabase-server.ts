@@ -65,7 +65,7 @@ export function formatDbError(err: unknown): {
   const getStringField = (field: string) => {
     for (const record of errorRecords) {
       const value = record[field];
-      if (typeof value === 'string') return value;
+      if (typeof value === 'string' && value.trim()) return value.trim();
     }
     return undefined;
   };
@@ -76,11 +76,11 @@ export function formatDbError(err: unknown): {
         unknownErrorFields.join(', ') || 'none'
       })`
     : 'Database request failed';
-  const message =
-    err instanceof Error
-      ? err.message
-      : typeof err === 'string'
-        ? err
+  const rawMessage =
+    err instanceof Error && err.message.trim()
+      ? err.message.trim()
+      : typeof err === 'string' && err.trim()
+        ? err.trim()
         : getStringField('message') ||
           getStringField('error_description') ||
           getStringField('error') ||
@@ -89,7 +89,7 @@ export function formatDbError(err: unknown): {
           getStringField('statusText') ||
           fallbackMessage;
 
-  if (message === 'SUPABASE_NOT_CONFIGURED') {
+  if (rawMessage === 'SUPABASE_NOT_CONFIGURED') {
     return {
       status: 503,
       code: 'SUPABASE_NOT_CONFIGURED',
@@ -97,7 +97,7 @@ export function formatDbError(err: unknown): {
         'Supabase is not configured for production. Set NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in the deployment environment.',
     };
   }
-  if (message === 'SESSION_SECRET_NOT_CONFIGURED') {
+  if (rawMessage === 'SESSION_SECRET_NOT_CONFIGURED') {
     return {
       status: 503,
       code: 'SESSION_SECRET_NOT_CONFIGURED',
@@ -113,6 +113,14 @@ export function formatDbError(err: unknown): {
         'Supabase database tables were not found. Run supabase/schema.sql in your Supabase SQL Editor.',
     };
   }
+  if (code === '42501' || /permission denied/i.test(rawMessage)) {
+    return {
+      status: 503,
+      code: 'SUPABASE_PERMISSION_DENIED',
+      message:
+        'Supabase denied permission on database tables for service_role. Run the GRANT SQL snippet from supabase/schema.sql in your Supabase SQL Editor.',
+    };
+  }
 
-  return { status: 500, message, code };
+  return { status: 500, message: rawMessage, code };
 }

@@ -46,7 +46,7 @@ function getTodayDateString(): string {
   ).padStart(2, "0")}`;
 }
 
-type SetupState = null | "env_missing" | "schema_missing";
+type SetupState = null | "env_missing" | "schema_missing" | "permission_denied";
 
 export function GymTrackerApp() {
   const [authReady, setAuthReady] = useState(false);
@@ -207,6 +207,9 @@ export function GymTrackerApp() {
       } else if (err?.code === "SUPABASE_SCHEMA_MISSING") {
         setSetupState("schema_missing");
         setSetupMessage(err.message);
+      } else if (err?.code === "SUPABASE_PERMISSION_DENIED") {
+        setSetupState("permission_denied");
+        setSetupMessage(err.message);
       } else {
         setSetupState("env_missing");
         setSetupMessage(
@@ -296,7 +299,9 @@ export function GymTrackerApp() {
               <h1 className="font-display text-3xl font-bold text-white mt-1">
                 {setupState === "schema_missing"
                   ? "Initialize Your Supabase Tables"
-                  : "Connect Your Supabase Database"}
+                  : setupState === "permission_denied"
+                    ? "Grant Supabase Table Permissions"
+                    : "Connect Your Supabase Database"}
               </h1>
               <p className="text-sm text-[#9CA3AF] mt-1.5">
                 {setupMessage ||
@@ -306,35 +311,53 @@ export function GymTrackerApp() {
           </div>
 
           <div className="bg-[#111317] border border-[#262B34] rounded-xl p-4 space-y-3 text-xs text-[#D1D5DB]">
-            <div>
-              <div className="font-semibold text-white mb-1.5">
-                1. Add these environment variables (e.g. in{" "}
-                <code className="text-lime-400">.env.local</code> or your host
-                Secrets):
+            {setupState === "permission_denied" ? (
+              <div>
+                <div className="font-semibold text-white mb-1.5">
+                  Run this once in your Supabase SQL Editor to grant{" "}
+                  <code className="text-lime-400">service_role</code> table access:
+                </div>
+                <pre className="bg-[#0B0D10] border border-[#222730] rounded-lg p-3 overflow-x-auto font-mono text-[11px] text-lime-300 leading-relaxed">
+                  {`GRANT USAGE ON SCHEMA public TO service_role;
+GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO service_role;
+GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO service_role;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO service_role;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO service_role;`}
+                </pre>
               </div>
-              <pre className="bg-[#0B0D10] border border-[#222730] rounded-lg p-3 overflow-x-auto font-mono text-[11px] text-lime-300 leading-relaxed">
-                {`NEXT_PUBLIC_SUPABASE_URL="https://YOUR_PROJECT.supabase.co"
+            ) : (
+              <>
+                <div>
+                  <div className="font-semibold text-white mb-1.5">
+                    1. Add these environment variables (e.g. in{" "}
+                    <code className="text-lime-400">.env.local</code> or your host
+                    Secrets):
+                  </div>
+                  <pre className="bg-[#0B0D10] border border-[#222730] rounded-lg p-3 overflow-x-auto font-mono text-[11px] text-lime-300 leading-relaxed">
+                    {`NEXT_PUBLIC_SUPABASE_URL="https://YOUR_PROJECT.supabase.co"
 SUPABASE_SERVICE_ROLE_KEY="YOUR_SUPABASE_SERVICE_ROLE_KEY"
 SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
-              </pre>
-              <p className="text-[#9CA3AF] mt-2">
-                In Vercel, add all three under Project Settings → Environment
-                Variables for Production, then redeploy. Generate a long random
-                session secret. Keep both secrets server-only; never prefix
-                either with NEXT_PUBLIC_.
-              </p>
-            </div>
-            <div>
-              <div className="font-semibold text-white mb-1">
-                2. Run{" "}
-                <code className="text-lime-400">supabase/schema.sql</code> in
-                your Supabase SQL Editor
-              </div>
-              <p className="text-[#9CA3AF]">
-                This creates all 15 workout, exercise library, attendance,
-                schedule, and nutrition tables.
-              </p>
-            </div>
+                  </pre>
+                  <p className="text-[#9CA3AF] mt-2">
+                    In Vercel, add all three under Project Settings → Environment
+                    Variables for Production, then redeploy. Generate a long random
+                    session secret. Keep both secrets server-only; never prefix
+                    either with NEXT_PUBLIC_.
+                  </p>
+                </div>
+                <div>
+                  <div className="font-semibold text-white mb-1">
+                    2. Run{" "}
+                    <code className="text-lime-400">supabase/schema.sql</code> in
+                    your Supabase SQL Editor
+                  </div>
+                  <p className="text-[#9CA3AF]">
+                    This creates all 15 workout, exercise library, attendance,
+                    schedule, and nutrition tables.
+                  </p>
+                </div>
+              </>
+            )}
           </div>
 
           <button

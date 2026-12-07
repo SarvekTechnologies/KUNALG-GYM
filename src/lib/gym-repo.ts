@@ -157,10 +157,10 @@ export function formatSettingsRow(row: any) {
 
 export async function ensureSeededDefaultUser(): Promise<void> {
   const sb = getSupabaseAdmin();
-  const { count, error } = await sb.from('users').select('id', { count: 'exact', head: true });
+  const { data: existingUsers, error } = await sb.from('users').select('id').limit(1);
   if (error) throw error;
 
-  if ((count ?? 0) === 0) {
+  if (!existingUsers || existingUsers.length === 0) {
     const { error: insErr } = await sb.from('users').insert({
       id: 'user_kunal',
       name: 'Kunal',
@@ -210,12 +210,14 @@ export async function seedUserDefaults(userId: string): Promise<void> {
     if (sErr) throw sErr;
   }
 
-  const { count: exCount } = await sb
+  const { data: existingExercises, error: exCheckErr } = await sb
     .from('exercises')
-    .select('id', { count: 'exact', head: true })
-    .eq('user_id', userId);
+    .select('id')
+    .eq('user_id', userId)
+    .limit(1);
+  if (exCheckErr) throw exCheckErr;
 
-  if ((exCount ?? 0) === 0) {
+  if (!existingExercises || existingExercises.length === 0) {
     const IMG_BENCH = '/images/workout_strength_bench_1796577769543.jpg';
     const IMG_DUMBBELL = '/images/workout_dumbbell_rack_1796577769649.jpg';
     const IMG_PULL = '/images/workout_pull_back_1796577770506.jpg';
