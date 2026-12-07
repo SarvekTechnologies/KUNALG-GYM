@@ -28,9 +28,14 @@ export const AttendanceTracker: React.FC<AttendanceTrackerProps> = ({
   const [duration, setDuration] = useState('');
   const [notes, setNotes] = useState('');
   const [schedules, setSchedules] = useState<ScheduleItem[]>([]);
+  const [shiftPlannerOnMissed, setShiftPlannerOnMissed] = useState(true);
+
+  const loadSchedules = () => {
+    api.get<ScheduleItem[]>('/schedules').then(setSchedules).catch(() => {});
+  };
 
   useEffect(() => {
-    api.get<ScheduleItem[]>('/schedules').then(setSchedules).catch(() => {});
+    loadSchedules();
   }, []);
 
   const recordsMap = new Map<string, AttendanceRecord>(
@@ -45,6 +50,9 @@ export const AttendanceTracker: React.FC<AttendanceTrackerProps> = ({
     setDeparture(existing?.departure_time || '');
     setDuration(existing?.duration_minutes ? String(existing.duration_minutes) : '');
     setNotes(existing?.notes || '');
+    setShiftPlannerOnMissed(
+      schedules.some((s) => s.scheduled_date === date && s.status === 'planned')
+    );
   };
 
   const handleSaveAttendance = async (e: React.FormEvent) => {
@@ -58,9 +66,28 @@ export const AttendanceTracker: React.FC<AttendanceTrackerProps> = ({
         duration_minutes: duration ? Number(duration) : null,
         notes,
       });
+
+      const hasPlannedOnDate = schedules.some(
+        (s) => s.scheduled_date === selectedDate && s.status === 'planned'
+      );
+      let shifted = false;
+      if (status === 'missed' && shiftPlannerOnMissed && hasPlannedOnDate) {
+        await api.post('/schedules/shift', {
+          action: 'mark_absent',
+          date: selectedDate,
+          sync_attendance: false,
+        });
+        shifted = true;
+      }
+
       setSelectedDate(null);
       await onRefresh();
-      onNotify(`Saved attendance for ${selectedDate}`);
+      loadSchedules();
+      onNotify(
+        shifted
+          ? `Marked ${selectedDate} missed & shifted workout planner +1 day`
+          : `Saved attendance for ${selectedDate}`
+      );
     } catch (err: any) {
       onNotify(err.message || 'Could not save attendance', 'error');
     }
@@ -329,6 +356,21 @@ export const AttendanceTracker: React.FC<AttendanceTrackerProps> = ({
                 </button>
               ))}
             </div>
+
+            {status === 'missed' &&
+              schedules.some((s) => s.scheduled_date === selectedDate && s.status === 'planned') && (
+                <label className="flex items-center gap-2 p-3 rounded-xl bg-orange-500/10 border border-orange-500/30 text-xs font-medium cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={shiftPlannerOnMissed}
+                    onChange={(e) => setShiftPlannerOnMissed(e.target.checked)}
+                    className="w-4 h-4 accent-lime-400"
+                  />
+                  <span>
+                    Also shift Workout Planner +1 training day (skips fixed rest days)
+                  </span>
+                </label>
+              )}
 
             <div className="grid grid-cols-3 gap-2">
               <div>

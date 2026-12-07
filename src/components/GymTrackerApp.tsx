@@ -372,7 +372,9 @@ SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
 
   const activeSplit = splits.find((s) => s.is_active) || splits[0] || null;
   const todaySchedule =
-    schedules.find((s) => s.scheduled_date === todayDate) || null;
+    schedules.find((s) => s.scheduled_date === todayDate && s.status === "planned") ||
+    schedules.find((s) => s.scheduled_date === todayDate) ||
+    null;
   const upcomingSchedule =
     schedules.find(
       (s) => s.scheduled_date > todayDate && s.computedStatus === "planned",
@@ -390,12 +392,16 @@ SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
         }}
         onQuickStartWorkout={() => {
           setWelcomeDismissed(true);
-          handleStartWorkout(
-            todaySchedule?.workout_day_id || activeSplit?.days[0]?.id,
-            undefined,
-            undefined,
-            todaySchedule?.id,
-          );
+          if (todaySchedule && todaySchedule.computedStatus === "planned") {
+            handleStartWorkout(
+              todaySchedule.workout_day_id || undefined,
+              todaySchedule.title,
+              todaySchedule.assignedExercises.map((e) => e.id),
+              todaySchedule.id,
+            );
+          } else {
+            handleStartWorkout(activeSplit?.days[0]?.id);
+          }
         }}
       />
     );
@@ -493,16 +499,20 @@ SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
 
           <div className="shrink-0">
             <button
-              onClick={() =>
-                activeSession
-                  ? setInWorkoutMode(true)
-                  : handleStartWorkout(
-                      todaySchedule?.workout_day_id || activeSplit?.days[0]?.id,
-                      undefined,
-                      undefined,
-                      todaySchedule?.id,
-                    )
-              }
+              onClick={() => {
+                if (activeSession) {
+                  setInWorkoutMode(true);
+                } else if (todaySchedule && todaySchedule.computedStatus === "planned") {
+                  handleStartWorkout(
+                    todaySchedule.workout_day_id || undefined,
+                    todaySchedule.title,
+                    todaySchedule.assignedExercises.map((e) => e.id),
+                    todaySchedule.id,
+                  );
+                } else {
+                  handleStartWorkout(activeSplit?.days[0]?.id);
+                }
+              }}
               className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[40px] cursor-pointer ${
                 activeSession
                   ? "bg-orange-500 hover:bg-orange-400 text-[#0F1114]"
@@ -596,15 +606,21 @@ SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
         ) : subView === "planner" ? (
           <WorkoutPlanner
             allDays={allDays}
+            exercises={exercises}
+            settings={settings}
             todayDate={todayDate}
             onStartScheduledWorkout={(sched) =>
               handleStartWorkout(
                 sched.workout_day_id || undefined,
                 sched.title,
-                undefined,
+                sched.assignedExercises.map((e) => e.id),
                 sched.id,
               )
             }
+            onRefresh={async () => {
+              await loadAllData();
+            }}
+            onSettingsUpdated={setSettings}
             onBack={() => setSubView(null)}
             onNotify={notify}
           />
@@ -617,13 +633,14 @@ SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
             todaySchedule={todaySchedule}
             upcomingSchedule={upcomingSchedule}
             attendance={attendance}
+            exerciseLibrary={exercises}
             totalSessions={progressSummary.totalSessions}
             lastWorkout={progressSummary.lastWorkout}
             weeklyFrequency={progressSummary.weeklyFrequency}
             personalRecords={progressSummary.personalRecords}
             todayDate={todayDate}
-            onStartWorkout={(dayId, schedId) =>
-              handleStartWorkout(dayId, undefined, undefined, schedId)
+            onStartWorkout={(dayId, schedId, customName) =>
+              handleStartWorkout(dayId, customName, undefined, schedId)
             }
             onResumeWorkout={() => setInWorkoutMode(true)}
             onToggleTodayAttendance={async () => {

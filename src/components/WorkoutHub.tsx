@@ -314,13 +314,14 @@ export const WorkoutHub: React.FC<WorkoutHubProps> = ({
         });
         onNotify(`Renamed/updated "${exFormName.trim()}". History linked by permanent ID.`);
       } else {
-        await api.post('/exercises', {
+        const created = await api.post<Exercise>('/exercises', {
           name: exFormName.trim(),
           category: exFormCat,
           muscle_group: exFormMuscle,
           image_url: exFormImg,
           notes: exFormNotes.trim(),
         });
+        if (addTargetDay) setChosenExercise(created);
         onNotify(`Added "${exFormName.trim()}" to Central Exercise Library`);
       }
       setShowExModal(false);
@@ -539,7 +540,13 @@ export const WorkoutHub: React.FC<WorkoutHubProps> = ({
 
                     <div className="divide-y divide-[#E2E5E9] dark:divide-[#242932]">
                       {day.exercises.map((link, idx) => {
-                        const prevTop = link.latestSession?.sets?.[0];
+                        const linkedExercise = exercises.find((exercise) => exercise.id === link.exercise_id);
+                        const previousSets = link.latestSession?.sets.filter(
+                          (set) => set.weight !== null || set.reps !== null
+                        ) || [];
+                        const previousPerformance = previousSets
+                          .map((set) => `${set.weight ?? 0} kg × ${set.reps ?? 0}`)
+                          .join(' · ');
                         return (
                           <div
                             key={link.id}
@@ -567,15 +574,38 @@ export const WorkoutHub: React.FC<WorkoutHubProps> = ({
                                   {link.name}
                                 </div>
                                 <div className="text-xs text-[#5C6470] dark:text-[#9CA3AF] truncate">
-                                  {link.muscle_group} · {link.target_sets} sets
-                                  {prevTop
-                                    ? ` · Last: ${prevTop.weight ?? 0} kg × ${prevTop.reps ?? 0}`
-                                    : ' · No Previous Session'}
+                                  {link.muscle_group} · {link.category} · {link.target_sets} sets
                                 </div>
+                                {link.latestSession ? (
+                                  <div
+                                    className="text-[11px] text-[#5C6470] dark:text-[#9CA3AF] truncate"
+                                    title={`${link.latestSession.sessionDate} · ${previousPerformance || 'No logged sets'}`}
+                                  >
+                                    Last {link.latestSession.sessionDate}:{' '}
+                                    {previousPerformance || 'No logged sets'}
+                                  </div>
+                                ) : (
+                                  <div className="text-[11px] text-[#9CA3AF]">No Previous Session</div>
+                                )}
+                                {link.exercise_notes && (
+                                  <div className="text-[11px] text-lime-700 dark:text-lime-400 truncate">
+                                    Cue: {link.exercise_notes}
+                                  </div>
+                                )}
                               </div>
                             </div>
 
                             <div className="flex items-center gap-0.5 shrink-0">
+                              {linkedExercise && (
+                                <button
+                                  onClick={() => openCreateExerciseModal(linkedExercise)}
+                                  title="Edit exercise name and category"
+                                  aria-label={`Edit ${link.name}`}
+                                  className="p-1.5 rounded text-[#9CA3AF] hover:text-lime-500 min-h-[36px] min-w-[36px] flex items-center justify-center cursor-pointer"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
                               <button
                                 onClick={() => handleReorderExercises(day, idx, idx - 1)}
                                 disabled={idx === 0}
@@ -960,6 +990,13 @@ export const WorkoutHub: React.FC<WorkoutHubProps> = ({
                       className="w-full bg-transparent text-sm text-[#111315] dark:text-white focus:outline-none"
                     />
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => openCreateExerciseModal()}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-dashed border-[#D1D5DB] dark:border-[#2E3440] text-xs font-semibold text-lime-700 dark:text-lime-400 hover:border-lime-400 min-h-[40px] cursor-pointer"
+                  >
+                    Create a custom exercise or machine
+                  </button>
                   <div className="divide-y divide-[#E2E5E9] dark:divide-[#242932] max-h-72 overflow-y-auto">
                     {exercises
                       .filter(

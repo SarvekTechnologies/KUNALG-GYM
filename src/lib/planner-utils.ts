@@ -1,0 +1,196 @@
+import type { PlannerRotationSlot } from '@/types';
+
+export const MAX_SCHEDULE_SPAN_DAYS = 366;
+
+export const WEEKDAY_OPTIONS = [
+  { value: 1, short: 'Mon', label: 'Monday' },
+  { value: 2, short: 'Tue', label: 'Tuesday' },
+  { value: 3, short: 'Wed', label: 'Wednesday' },
+  { value: 4, short: 'Thu', label: 'Thursday' },
+  { value: 5, short: 'Fri', label: 'Friday' },
+  { value: 6, short: 'Sat', label: 'Saturday' },
+  { value: 0, short: 'Sun', label: 'Sunday' },
+] as const;
+
+export function parseIsoDate(value: unknown): Date | null {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value ? null : date;
+}
+
+export function formatIsoDate(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+export function addIsoDays(dateStr: string, days: number): string {
+  const d = new Date(`${dateStr}T00:00:00.000Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return formatIsoDate(d);
+}
+
+export function getWeekdayIndex(dateStr: string): number {
+  return new Date(`${dateStr}T00:00:00.000Z`).getUTCDay();
+}
+
+export function getWeekdayShort(weekday: number): string {
+  return WEEKDAY_OPTIONS.find((w) => w.value === weekday)?.short || '';
+}
+
+export function formatShortDate(dateStr: string): string {
+  return new Date(`${dateStr}T12:00:00Z`).toLocaleDateString('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
+export function parseAssignedExerciseIds(raw: unknown): string[] {
+  if (Array.isArray(raw)) {
+    return Array.from(
+      new Set(raw.filter((id): id is string => typeof id === 'string' && Boolean(id.trim())))
+    );
+  }
+  if (typeof raw === 'string' && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return Array.from(
+          new Set(parsed.filter((id): id is string => typeof id === 'string' && Boolean(id.trim())))
+        );
+      }
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+export interface GeneratedRotationEntry {
+  scheduled_date: string;
+  status: 'planned' | 'rest';
+  title: string;
+  category: string;
+  workout_day_id: string | null;
+  exercise_ids: string[];
+  notes: string;
+  slotIndex: number | null;
+  roundIndex: number | null;
+  isAlternate: boolean;
+}
+
+export function buildRotatingScheduleEntries(params: {
+  startDate: string;
+  endDate: string;
+  fixedRestWeekdays: number[];
+  slots: PlannerRotationSlot[];
+  blockedDates?: Set<string>;
+}): GeneratedRotationEntry[] {
+  const start = parseIsoDate(params.startDate);
+  const end = parseIsoDate(params.endDate);
+  if (!start || !end || end < start || params.slots.length === 0) return [];
+
+  const restSet = new Set(params.fixedRestWeekdays);
+  if (restSet.size >= 7) return [];
+
+  const spanDays = Math.min(
+    MAX_SCHEDULE_SPAN_DAYS,
+    Math.floor((end.getTime() - start.getTime()) / 86_400_000)
+  );
+
+  const entries: GeneratedRotationEntry[] = [];
+  let trainingIndex = 0;
+
+  for (let offset = 0; offset <= spanDays; offset += 1) {
+    const dateStr = addIsoDays(params.startDate, offset);
+    if (params.blockedDates?.has(dateStr)) {
+      continue;
+    }
+
+    const weekday = getWeekdayIndex(dateStr);
+    if (restSet.has(weekday)) {
+      entries.push({
+        scheduled_date: dateStr,
+        status: 'rest',
+        title: 'Rest & Recovery',
+        category: 'Rest',
+        workout_day_id: null,
+        exercise_ids: [],
+        notes: 'Fixed Rest Day',
+        slotIndex: null,
+        roundIndex: null,
+        isAlternate: false,
+      });
+      continue;
+    }
+
+    const slotIndex = trainingIndex % params.slots.length;
+    const roundIndex = Math.floor(trainingIndex / params.slots.length);
+    const slot = params.slots[slotIndex];
+    const isAlternate = Boolean(slot.alternateEnabled) && roundIndex % 2 === 1;
+    const chosenExerciseIds = isAlternate ? slot.alternateExerciseIds : slot.exerciseIds;
+    const chosenTitle =
+      isAlternate && slot.alternateTitle.trim() ? slot.alternateTitle.trim() : slot.title.trim();
+
+    entries.push({
+      scheduled_date: dateStr,
+      status: 'planned',
+      title: chosenTitle || `Workout Day ${slotIndex + 1}`,
+      category: slot.category.trim() || 'Strength',
+      workout_day_id: chosenExerciseIds.length > 0 ? null : slot.workoutDayId || null,
+      exercise_ids: chosenExerciseIds,
+      notes: slot.notes || '',
+      slotIndex,
+      roundIndex,
+      isAlternate,
+    });
+
+    trainingIndex += 1;
+  }
+
+  return entries;
+}
+
+/**
+ * Given a start date, fixed rest weekdays, and cycle length, returns the first
+ * two upcoming dates for each slot index so the UI can show e.g.
+ * "Slot 1: Mon, Dec 7 & Fri, Dec 11" or "Mon & Thu".
+ */
+export function getSlotOccurrencePreview(
+  startDate: string,
+  fixedRestWeekdays: number[],
+  cycleLength: number
+): Array<{ firstDate: string; secondDate: string; firstShort: string; secondShort: string }> {
+  const start = parseIsoDate(startDate);
+  if (!start || cycleLength < 1 || fixedRestWeekdays.length >= 7) {
+    return Array.from({ length: Math.max(1, cycleLength) }, () => ({
+      firstDate: '',
+      secondDate: '',
+      firstShort: '',
+      secondShort: '',
+    }));
+  }
+
+  const restSet = new Set(fixedRestWeekdays);
+  const trainingDates: string[] = [];
+  let cursor = startDate;
+  let guard = 0;
+  while (trainingDates.length < cycleLength * 2 && guard < 60) {
+    if (!restSet.has(getWeekdayIndex(cursor))) {
+      trainingDates.push(cursor);
+    }
+    cursor = addIsoDays(cursor, 1);
+    guard += 1;
+  }
+
+  return Array.from({ length: cycleLength }, (_, idx) => {
+    const firstDate = trainingDates[idx] || '';
+    const secondDate = trainingDates[idx + cycleLength] || '';
+    return {
+      firstDate,
+      secondDate,
+      firstShort: firstDate ? getWeekdayShort(getWeekdayIndex(firstDate)) : '',
+      secondShort: secondDate ? getWeekdayShort(getWeekdayIndex(secondDate)) : '',
+    };
+  });
+}

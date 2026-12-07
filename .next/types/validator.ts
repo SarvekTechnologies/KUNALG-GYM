@@ -369,6 +369,16 @@ type RouteHandlerConfig<Route extends AppRouteHandlerRoutes = AppRouteHandlerRou
   type __Unused = __Check
 }
 
+// Validate ../../src/app/api/schedules/shift/route.ts
+{
+  type __IsExpected<Specific extends RouteHandlerConfig<"/api/schedules/shift">> = Specific
+  const handler = {} as typeof import("../../src/app/api/schedules/shift/route.js")
+  type __Check = __IsExpected<typeof handler>
+  
+  // @ts-ignore
+  type __Unused = __Check
+}
+
 // Validate ../../src/app/api/sessions/[id]/discard/route.ts
 {
   type __IsExpected<Specific extends RouteHandlerConfig<"/api/sessions/[id]/discard">> = Specific

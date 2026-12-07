@@ -1,6 +1,6 @@
 {
-  "/_global-error/page": "app/_global-error/page.js",
   "/_not-found/page": "app/_not-found/page.js",
+  "/_global-error/page": "app/_global-error/page.js",
   "/api/attendance/[date]/route": "app/api/attendance/[date]/route.js",
   "/api/attendance/route": "app/api/attendance/route.js",
   "/api/auth/auto-session/route": "app/api/auth/auto-session/route.js",
@@ -31,6 +31,7 @@
   "/api/restore/route": "app/api/restore/route.js",
   "/api/schedules/[id]/route": "app/api/schedules/[id]/route.js",
   "/api/schedules/route": "app/api/schedules/route.js",
+  "/api/schedules/shift/route": "app/api/schedules/shift/route.js",
   "/api/sessions/[id]/discard/route": "app/api/sessions/[id]/discard/route.js",
   "/api/sessions/[id]/exercises/[seId]/route": "app/api/sessions/[id]/exercises/[seId]/route.js",
   "/api/sessions/[id]/exercises/[seId]/sets/reorder/route": "app/api/sessions/[id]/exercises/[seId]/sets/reorder/route.js",

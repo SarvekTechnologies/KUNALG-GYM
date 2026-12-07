@@ -12,6 +12,24 @@ export interface DashboardWidgets {
   quickAccess: boolean;
 }
 
+export interface PlannerRotationSlot {
+  title: string;
+  category: string;
+  workoutDayId: string | null;
+  exerciseIds: string[];
+  alternateEnabled: boolean;
+  alternateTitle: string;
+  alternateExerciseIds: string[];
+  notes: string;
+}
+
+export interface PlannerConfig {
+  fixedRestWeekdays: number[];
+  autoShiftOnAbsent: boolean;
+  repeatDaysSpan: number;
+  cycleSlots: PlannerRotationSlot[];
+}
+
 export interface UserProfile {
   id: string;
   name: string;
@@ -37,6 +55,7 @@ export interface UserSettings {
   attendance_auto_on_workout: boolean;
   location_checkin_enabled: boolean;
   dashboard_widgets: DashboardWidgets;
+  planner_config?: PlannerConfig;
   daily_protein_target: number;
   daily_calorie_target: number;
   daily_carbs_target: number;

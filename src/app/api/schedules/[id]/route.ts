@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { jsonError, withAuth } from '@/lib/api-handler';
+import { validateUserExerciseIds } from '@/lib/planner-server';
 import { getSupabaseAdmin } from '@/lib/supabase-server';
 
 export async function PATCH(
@@ -24,11 +25,27 @@ export async function PATCH(
     const body = await req.json().catch(() => ({}));
     const { scheduled_date, workout_day_id, title, category, status, notes, assigned_exercise_ids } = body || {};
 
+    const nextStatus = ['planned', 'rest', 'missed', 'completed'].includes(status)
+      ? status
+      : existing.status;
+
     let nextTitle = typeof title === 'string' && title.trim() ? title.trim().slice(0, 80) : existing.title;
     let nextCat = typeof category === 'string' && category.trim() ? category.trim().slice(0, 40) : existing.category;
     let nextDayId = existing.workout_day_id;
 
-    if (workout_day_id !== undefined) {
+    let nextExerciseIds = existing.assigned_exercise_ids_json;
+    if (assigned_exercise_ids !== undefined) {
+      nextExerciseIds = await validateUserExerciseIds(sb, userId, assigned_exercise_ids);
+      // Detach template link so day-specific customized exercises are authoritative
+      nextDayId = null;
+    }
+
+    if (nextStatus === 'rest') {
+      nextDayId = null;
+      nextExerciseIds = [];
+      if (!title) nextTitle = 'Rest & Recovery';
+      if (!category) nextCat = 'Rest';
+    } else if (workout_day_id !== undefined) {
       if (!workout_day_id) {
         nextDayId = null;
       } else {
@@ -39,7 +56,8 @@ export async function PATCH(
           .eq('user_id', userId)
           .maybeSingle();
         if (day) {
-          nextDayId = day.id;
+          // If custom exercise list was explicitly provided, keep day-specific override detached from template
+          nextDayId = assigned_exercise_ids !== undefined ? null : day.id;
           if (!title) nextTitle = day.name;
           if (!category) nextCat = day.category;
         }
@@ -56,11 +74,9 @@ export async function PATCH(
         workout_day_id: nextDayId,
         title: nextTitle,
         category: nextCat,
-        status: ['planned', 'rest', 'missed', 'completed'].includes(status) ? status : existing.status,
+        status: nextStatus,
         notes: typeof notes === 'string' ? notes.slice(0, 300) : existing.notes,
-        assigned_exercise_ids_json: Array.isArray(assigned_exercise_ids)
-          ? assigned_exercise_ids
-          : existing.assigned_exercise_ids_json,
+        assigned_exercise_ids_json: nextExerciseIds,
       })
       .eq('id', existing.id)
       .eq('user_id', userId)

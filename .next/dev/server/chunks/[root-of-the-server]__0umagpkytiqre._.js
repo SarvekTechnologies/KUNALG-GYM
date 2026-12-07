@@ -15,6 +15,12 @@ var __TURBOPACK__imported__module__$5b$project$5d2f$src$2f$lib$2f$supabase$2d$se
 ;
 ;
 ;
+const MAX_SCHEDULE_SPAN_DAYS = 366;
+function parseIsoDate(value) {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+    const date = new Date(`${value}T00:00:00.000Z`);
+    return Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value ? null : date;
+}
 function serializeScheduleRow(row) {
     return {
         ...row,
@@ -95,11 +101,80 @@ async function GET(req) {
 async function POST(req) {
     return (0, __TURBOPACK__imported__module__$5b$project$5d2f$src$2f$lib$2f$api$2d$handler$2e$ts__$5b$app$2d$route$5d$__$28$ecmascript$29$__["withAuth"])(req, async (userId)=>{
         const body = await req.json().catch(()=>({}));
-        const { scheduled_date, workout_day_id, title, category, status, assigned_exercise_ids, notes } = body || {};
-        if (typeof scheduled_date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(scheduled_date)) {
+        const { scheduled_date, workout_day_id, title, category, status, assigned_exercise_ids, notes, repeat_weekly, repeat_until } = body || {};
+        const startDate = parseIsoDate(scheduled_date);
+        if (!startDate) {
             return (0, __TURBOPACK__imported__module__$5b$project$5d2f$src$2f$lib$2f$api$2d$handler$2e$ts__$5b$app$2d$route$5d$__$28$ecmascript$29$__["jsonError"])('Valid scheduled_date (YYYY-MM-DD) is required', 400);
         }
         const sb = (0, __TURBOPACK__imported__module__$5b$project$5d2f$src$2f$lib$2f$supabase$2d$server$2e$ts__$5b$app$2d$route$5d$__$28$ecmascript$29$__["getSupabaseAdmin"])();
+        const hasRepeatSettings = repeat_weekly !== undefined || repeat_until !== undefined;
+        let repeatEndDate = null;
+        let weeklyPattern = null;
+        if (hasRepeatSettings) {
+            repeatEndDate = parseIsoDate(repeat_until);
+            if (!Array.isArray(repeat_weekly) || repeat_weekly.length < 1 || repeat_weekly.length > 7 || !repeatEndDate) {
+                return (0, __TURBOPACK__imported__module__$5b$project$5d2f$src$2f$lib$2f$api$2d$handler$2e$ts__$5b$app$2d$route$5d$__$28$ecmascript$29$__["jsonError"])('At least one weekly workout pattern and a valid end date are required', 400);
+            }
+            const spanDays = Math.floor((repeatEndDate.getTime() - startDate.getTime()) / 86_400_000);
+            if (spanDays < 0 || spanDays > MAX_SCHEDULE_SPAN_DAYS) {
+                return (0, __TURBOPACK__imported__module__$5b$project$5d2f$src$2f$lib$2f$api$2d$handler$2e$ts__$5b$app$2d$route$5d$__$28$ecmascript$29$__["jsonError"])('Repeat end date must be on or after the scheduled date and within 1 year', 400);
+            }
+            const requestedWeeklyPattern = repeat_weekly.map((entry)=>{
+                if (!entry || ![
+                    'planned',
+                    'rest'
+                ].includes(entry.status)) return null;
+                const dayId = typeof entry.workout_day_id === 'string' ? entry.workout_day_id : '';
+                const dayTitle = typeof entry.title === 'string' ? entry.title.trim().slice(0, 80) : '';
+                const weekdays = Array.isArray(entry.weekdays) ? entry.weekdays : [];
+                if (entry.status === 'planned' && !dayId && !dayTitle || weekdays.length === 0 || weekdays.length > 7 || weekdays.some((weekday)=>!Number.isInteger(weekday) || Number(weekday) < 0 || Number(weekday) > 6) || new Set(weekdays).size !== weekdays.length) {
+                    return null;
+                }
+                return {
+                    status: entry.status,
+                    workout_day_id: entry.status === 'planned' && dayId ? dayId : null,
+                    title: dayTitle,
+                    weekdays
+                };
+            });
+            if (requestedWeeklyPattern.some((entry)=>!entry)) {
+                return (0, __TURBOPACK__imported__module__$5b$project$5d2f$src$2f$lib$2f$api$2d$handler$2e$ts__$5b$app$2d$route$5d$__$28$ecmascript$29$__["jsonError"])('Each weekly pattern needs a workout or rest day and at least one weekday', 400);
+            }
+            const validWeeklyPattern = requestedWeeklyPattern.filter((entry)=>entry !== null);
+            const assignedWeekdays = validWeeklyPattern.flatMap((entry)=>entry.weekdays);
+            if (new Set(assignedWeekdays).size !== assignedWeekdays.length) {
+                return (0, __TURBOPACK__imported__module__$5b$project$5d2f$src$2f$lib$2f$api$2d$handler$2e$ts__$5b$app$2d$route$5d$__$28$ecmascript$29$__["jsonError"])('A weekday can only be assigned to one workout pattern', 400);
+            }
+            const dayIds = Array.from(new Set(validWeeklyPattern.map((entry)=>entry.workout_day_id).filter((id)=>Boolean(id))));
+            const daysById = new Map();
+            if (dayIds.length > 0) {
+                const { data: days, error } = await sb.from('workout_days').select('id, name, category').eq('user_id', userId).in('id', dayIds);
+                if (error) throw error;
+                for (const day of days || [])daysById.set(day.id, day);
+                if (daysById.size !== dayIds.length) {
+                    return (0, __TURBOPACK__imported__module__$5b$project$5d2f$src$2f$lib$2f$api$2d$handler$2e$ts__$5b$app$2d$route$5d$__$28$ecmascript$29$__["jsonError"])('One or more selected workout templates were not found', 400);
+                }
+            }
+            weeklyPattern = validWeeklyPattern.map((item)=>{
+                if (item.status === 'rest') {
+                    return {
+                        status: 'rest',
+                        workout_day_id: null,
+                        title: 'Rest & Recovery',
+                        category: 'Rest',
+                        weekdays: item.weekdays
+                    };
+                }
+                const workoutDay = item.workout_day_id ? daysById.get(item.workout_day_id) : null;
+                return {
+                    status: 'planned',
+                    workout_day_id: workoutDay?.id || null,
+                    title: workoutDay?.name || item.title,
+                    category: workoutDay?.category || 'Strength',
+                    weekdays: item.weekdays
+                };
+            });
+        }
         let resolvedTitle = typeof title === 'string' && title.trim() ? title.trim().slice(0, 80) : 'Planned Workout';
         let resolvedCat = typeof category === 'string' && category.trim() ? category.trim().slice(0, 40) : 'Strength';
         let resolvedDayId = null;
@@ -121,21 +196,41 @@ async function POST(req) {
             resolvedTitle = 'Rest & Recovery';
             resolvedCat = 'Rest';
         }
-        const id = (0, __TURBOPACK__imported__module__$5b$project$5d2f$src$2f$lib$2f$gym$2d$repo$2e$ts__$5b$app$2d$route$5d$__$28$ecmascript$29$__["uid"])('sched');
-        const { data: created, error } = await sb.from('workout_schedules').insert({
-            id,
-            user_id: userId,
-            scheduled_date,
-            workout_day_id: resolvedDayId,
-            title: resolvedTitle,
-            category: resolvedCat,
-            status: safeStatus,
-            assigned_exercise_ids_json: Array.isArray(assigned_exercise_ids) ? assigned_exercise_ids : [],
-            notes: typeof notes === 'string' ? notes.slice(0, 300) : '',
-            created_at: new Date().toISOString()
-        }).select().single();
+        const spanDays = repeatEndDate ? Math.floor((repeatEndDate.getTime() - startDate.getTime()) / 86_400_000) : 0;
+        const scheduleRows = [];
+        for(let offset = 0; offset <= spanDays; offset += 1){
+            const date = new Date(startDate);
+            date.setUTCDate(date.getUTCDate() + offset);
+            const weekday = date.getUTCDay();
+            const cycleItem = weeklyPattern?.find((item)=>item.weekdays.includes(weekday)) || null;
+            if (weeklyPattern && !cycleItem) continue;
+            scheduleRows.push({
+                id: (0, __TURBOPACK__imported__module__$5b$project$5d2f$src$2f$lib$2f$gym$2d$repo$2e$ts__$5b$app$2d$route$5d$__$28$ecmascript$29$__["uid"])('sched'),
+                user_id: userId,
+                scheduled_date: date.toISOString().slice(0, 10),
+                workout_day_id: cycleItem ? cycleItem.workout_day_id : resolvedDayId,
+                title: cycleItem ? cycleItem.title : resolvedTitle,
+                category: cycleItem ? cycleItem.category : resolvedCat,
+                status: cycleItem ? cycleItem.status : safeStatus,
+                assigned_exercise_ids_json: Array.isArray(assigned_exercise_ids) ? assigned_exercise_ids : [],
+                notes: typeof notes === 'string' ? notes.slice(0, 300) : '',
+                created_at: new Date().toISOString()
+            });
+        }
+        if (scheduleRows.length === 0) {
+            return (0, __TURBOPACK__imported__module__$5b$project$5d2f$src$2f$lib$2f$api$2d$handler$2e$ts__$5b$app$2d$route$5d$__$28$ecmascript$29$__["jsonError"])('No selected weekdays fall within the chosen date range', 400);
+        }
+        const { data: created, error } = await sb.from('workout_schedules').insert(scheduleRows).select();
         if (error) throw error;
-        return __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$server$2e$js__$5b$app$2d$route$5d$__$28$ecmascript$29$__["NextResponse"].json(serializeScheduleRow(created), {
+        if (!created) throw new Error('Schedule entries were not returned after insert');
+        if (created.length === 1) {
+            return __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$server$2e$js__$5b$app$2d$route$5d$__$28$ecmascript$29$__["NextResponse"].json(serializeScheduleRow(created[0]), {
+                status: 201
+            });
+        }
+        return __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$server$2e$js__$5b$app$2d$route$5d$__$28$ecmascript$29$__["NextResponse"].json({
+            created: created.length
+        }, {
             status: 201
         });
     });
@@ -915,7 +1010,8 @@ async function getLatestCompletedExercisePerformance(userId, exerciseId) {
         started_at
       )
     `).eq('exercise_id', exerciseId).eq('workout_sessions.user_id', userId).eq('workout_sessions.status', 'completed');
-    if (error || !rows || rows.length === 0) return null;
+    if (error) throw error;
+    if (!rows || rows.length === 0) return null;
     const sorted = [
         ...rows
     ].sort((a, b)=>{
@@ -926,9 +1022,10 @@ async function getLatestCompletedExercisePerformance(userId, exerciseId) {
     });
     const latest = sorted[0];
     const ws = latest.workout_sessions;
-    const { data: sets } = await sb.from('exercise_sets').select('id, set_number, weight, reps, completed, is_pr, notes').eq('session_exercise_id', latest.id).order('set_number', {
+    const { data: sets, error: setsError } = await sb.from('exercise_sets').select('id, set_number, weight, reps, completed, is_pr, notes').eq('session_exercise_id', latest.id).order('set_number', {
         ascending: true
     });
+    if (setsError) throw setsError;
     return {
         sessionId: ws.id,
         sessionDate: ws.session_date,

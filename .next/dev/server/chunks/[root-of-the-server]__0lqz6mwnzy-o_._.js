@@ -112,6 +112,8 @@ async function withAuth(req, handler) {
 __turbopack_context__.s([
     "DEFAULT_DASHBOARD_WIDGETS",
     ()=>DEFAULT_DASHBOARD_WIDGETS,
+    "DEFAULT_PLANNER_CONFIG",
+    ()=>DEFAULT_PLANNER_CONFIG,
     "ensureSeededDefaultUser",
     ()=>ensureSeededDefaultUser,
     "formatSettingsRow",
@@ -122,8 +124,12 @@ __turbopack_context__.s([
     ()=>getLocalToday,
     "hydrateSession",
     ()=>hydrateSession,
+    "normalizePlannerConfig",
+    ()=>normalizePlannerConfig,
     "normalizeSet",
     ()=>normalizeSet,
+    "pickDashboardWidgets",
+    ()=>pickDashboardWidgets,
     "recalculatePersonalRecordForExercise",
     ()=>recalculatePersonalRecordForExercise,
     "sanitizeImageUrl",
@@ -148,6 +154,52 @@ const DEFAULT_DASHBOARD_WIDGETS = {
     upcomingWorkout: true,
     quickAccess: true
 };
+const DEFAULT_PLANNER_CONFIG = {
+    fixedRestWeekdays: [
+        0
+    ],
+    autoShiftOnAbsent: true,
+    repeatDaysSpan: 90,
+    cycleSlots: []
+};
+function pickDashboardWidgets(raw) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    return {
+        todayWorkout: typeof src.todayWorkout === 'boolean' ? src.todayWorkout : DEFAULT_DASHBOARD_WIDGETS.todayWorkout,
+        attendance: typeof src.attendance === 'boolean' ? src.attendance : DEFAULT_DASHBOARD_WIDGETS.attendance,
+        lastWorkout: typeof src.lastWorkout === 'boolean' ? src.lastWorkout : DEFAULT_DASHBOARD_WIDGETS.lastWorkout,
+        weeklyActivity: typeof src.weeklyActivity === 'boolean' ? src.weeklyActivity : DEFAULT_DASHBOARD_WIDGETS.weeklyActivity,
+        personalRecords: typeof src.personalRecords === 'boolean' ? src.personalRecords : DEFAULT_DASHBOARD_WIDGETS.personalRecords,
+        upcomingWorkout: typeof src.upcomingWorkout === 'boolean' ? src.upcomingWorkout : DEFAULT_DASHBOARD_WIDGETS.upcomingWorkout,
+        quickAccess: typeof src.quickAccess === 'boolean' ? src.quickAccess : DEFAULT_DASHBOARD_WIDGETS.quickAccess
+    };
+}
+function normalizePlannerConfig(raw) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    const rawRest = Array.isArray(src.fixedRestWeekdays) ? Array.from(new Set(src.fixedRestWeekdays.filter((d)=>Number.isInteger(d) && Number(d) >= 0 && Number(d) <= 6))) : DEFAULT_PLANNER_CONFIG.fixedRestWeekdays;
+    const fixedRestWeekdays = rawRest.length >= 7 ? [
+        0
+    ] : rawRest;
+    const rawSlots = Array.isArray(src.cycleSlots) ? src.cycleSlots : [];
+    const cycleSlots = rawSlots.slice(0, 14).map((slot)=>({
+            title: typeof slot?.title === 'string' ? slot.title.trim().slice(0, 80) : 'Workout',
+            category: typeof slot?.category === 'string' && slot.category.trim() ? slot.category.trim().slice(0, 40) : 'Strength',
+            workoutDayId: typeof slot?.workoutDayId === 'string' && slot.workoutDayId ? slot.workoutDayId : null,
+            exerciseIds: Array.isArray(slot?.exerciseIds) ? Array.from(new Set(slot.exerciseIds.filter((id)=>typeof id === 'string' && Boolean(id)))) : [],
+            alternateEnabled: Boolean(slot?.alternateEnabled),
+            alternateTitle: typeof slot?.alternateTitle === 'string' ? slot.alternateTitle.trim().slice(0, 80) : '',
+            alternateExerciseIds: Array.isArray(slot?.alternateExerciseIds) ? Array.from(new Set(slot.alternateExerciseIds.filter((id)=>typeof id === 'string' && Boolean(id)))) : [],
+            notes: typeof slot?.notes === 'string' ? slot.notes.slice(0, 300) : ''
+        }));
+    const span = Number(src.repeatDaysSpan);
+    const repeatDaysSpan = Number.isFinite(span) && span >= 7 && span <= 366 ? Math.round(span) : 90;
+    return {
+        fixedRestWeekdays,
+        autoShiftOnAbsent: typeof src.autoShiftOnAbsent === 'boolean' ? src.autoShiftOnAbsent : DEFAULT_PLANNER_CONFIG.autoShiftOnAbsent,
+        repeatDaysSpan,
+        cycleSlots
+    };
+}
 function uid(prefix) {
     return `${prefix}_${__TURBOPACK__imported__module__$5b$externals$5d2f$node$3a$crypto__$5b$external$5d$__$28$node$3a$crypto$2c$__cjs$29$__["default"].randomUUID().replace(/-/g, '').slice(0, 12)}`;
 }
@@ -183,6 +235,7 @@ function normalizeSet(s) {
     };
 }
 function formatSettingsRow(row) {
+    const rawWidgets = typeof row.dashboard_widgets_json === 'string' ? JSON.parse(row.dashboard_widgets_json || '{}') : row.dashboard_widgets_json || {};
     return {
         ...row,
         welcome_screen_enabled: Boolean(row.welcome_screen_enabled),
@@ -196,7 +249,8 @@ function formatSettingsRow(row) {
         persistent_reminders_enabled: Boolean(row.persistent_reminders_enabled),
         attendance_auto_on_workout: Boolean(row.attendance_auto_on_workout),
         location_checkin_enabled: Boolean(row.location_checkin_enabled),
-        dashboard_widgets: typeof row.dashboard_widgets_json === 'string' ? JSON.parse(row.dashboard_widgets_json) : row.dashboard_widgets_json || DEFAULT_DASHBOARD_WIDGETS
+        dashboard_widgets: pickDashboardWidgets(rawWidgets),
+        planner_config: normalizePlannerConfig(rawWidgets.__planner_config)
     };
 }
 async function ensureSeededDefaultUser() {
@@ -831,7 +885,8 @@ async function getLatestCompletedExercisePerformance(userId, exerciseId) {
         started_at
       )
     `).eq('exercise_id', exerciseId).eq('workout_sessions.user_id', userId).eq('workout_sessions.status', 'completed');
-    if (error || !rows || rows.length === 0) return null;
+    if (error) throw error;
+    if (!rows || rows.length === 0) return null;
     const sorted = [
         ...rows
     ].sort((a, b)=>{
@@ -842,9 +897,10 @@ async function getLatestCompletedExercisePerformance(userId, exerciseId) {
     });
     const latest = sorted[0];
     const ws = latest.workout_sessions;
-    const { data: sets } = await sb.from('exercise_sets').select('id, set_number, weight, reps, completed, is_pr, notes').eq('session_exercise_id', latest.id).order('set_number', {
+    const { data: sets, error: setsError } = await sb.from('exercise_sets').select('id, set_number, weight, reps, completed, is_pr, notes').eq('session_exercise_id', latest.id).order('set_number', {
         ascending: true
     });
+    if (setsError) throw setsError;
     return {
         sessionId: ws.id,
         sessionDate: ws.session_date,

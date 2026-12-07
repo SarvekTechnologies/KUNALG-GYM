@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import type {
   AttendanceResponse,
+  Exercise,
   HistorySession,
   PersonalRecord,
   ScheduleItem,
@@ -30,12 +31,13 @@ interface HomeDashboardProps {
   todaySchedule: ScheduleItem | null;
   upcomingSchedule: ScheduleItem | null;
   attendance: AttendanceResponse | null;
+  exerciseLibrary: Exercise[];
   totalSessions: number;
   lastWorkout: HistorySession | null;
   weeklyFrequency: Array<{ session_date: string; sessions_count: number; total_duration: number }>;
   personalRecords: PersonalRecord[];
   todayDate: string;
-  onStartWorkout: (workoutDayId?: string, scheduleId?: string) => void;
+  onStartWorkout: (workoutDayId?: string, scheduleId?: string, customName?: string) => void;
   onResumeWorkout: () => void;
   onToggleTodayAttendance: () => void;
   onNavigateTab: (tab: 'home' | 'workout' | 'history' | 'progress' | 'profile') => void;
@@ -63,6 +65,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   todaySchedule,
   upcomingSchedule,
   attendance,
+  exerciseLibrary,
   totalSessions,
   lastWorkout,
   weeklyFrequency,
@@ -121,18 +124,36 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             </button>
           ) : (
             <button
-              onClick={() =>
-                onStartWorkout(todaySchedule?.workout_day_id || defaultDay?.id, todaySchedule?.id)
-              }
+              onClick={() => {
+                if (todaySchedule && todaySchedule.computedStatus === 'planned') {
+                  onStartWorkout(
+                    todaySchedule.workout_day_id || undefined,
+                    todaySchedule.id,
+                    todaySchedule.title
+                  );
+                } else if (
+                  todaySchedule &&
+                  (todaySchedule.computedStatus === 'rest' ||
+                    todaySchedule.computedStatus === 'missed')
+                ) {
+                  onStartWorkout(undefined, undefined, 'Custom Workout');
+                } else {
+                  onStartWorkout(defaultDay?.id, undefined, defaultDay?.name);
+                }
+              }}
               className="inline-flex items-center gap-2 bg-lime-400 hover:bg-lime-300 text-[#0F1114] font-semibold text-sm px-5 py-3 rounded-xl transition-colors min-h-[44px] whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Play className="w-4 h-4 fill-current" />
               <span>
                 {todaySchedule && todaySchedule.computedStatus === 'planned'
                   ? `Start ${todaySchedule.title}`
-                  : defaultDay
-                  ? `Start ${defaultDay.name}`
-                  : 'Start Workout'}
+                  : todaySchedule &&
+                      (todaySchedule.computedStatus === 'rest' ||
+                        todaySchedule.computedStatus === 'missed')
+                    ? 'Start Custom Workout'
+                    : defaultDay
+                      ? `Start ${defaultDay.name}`
+                      : 'Start Workout'}
               </span>
             </button>
           )}
@@ -153,43 +174,85 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                     {todaySchedule
                       ? todaySchedule.computedStatus === 'rest'
                         ? 'Rest & Recovery Day'
-                        : todaySchedule.title
+                        : todaySchedule.computedStatus === 'missed'
+                          ? `Absent · ${todaySchedule.title}`
+                          : todaySchedule.computedStatus === 'completed'
+                            ? `${todaySchedule.title} ✓`
+                            : todaySchedule.title
                       : defaultDay
-                      ? defaultDay.name
-                      : 'Open Workout Session'}
+                        ? defaultDay.name
+                        : 'Open Workout Session'}
                   </h2>
                 </div>
-                <button
-                  onClick={() => onNavigateTab('workout')}
-                  className="text-xs font-medium text-lime-700 dark:text-lime-400 hover:underline whitespace-nowrap shrink-0 min-h-[44px] px-2 cursor-pointer"
-                >
-                  Change Split / Day
-                </button>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    onClick={() => onOpenSubView('planner')}
+                    className="text-xs font-medium text-[#5C6470] dark:text-[#9CA3AF] hover:text-lime-600 dark:hover:text-lime-400 hover:underline whitespace-nowrap min-h-[44px] px-2 cursor-pointer"
+                  >
+                    Planner
+                  </button>
+                  <button
+                    onClick={() => onNavigateTab('workout')}
+                    className="text-xs font-medium text-lime-700 dark:text-lime-400 hover:underline whitespace-nowrap min-h-[44px] px-2 cursor-pointer"
+                  >
+                    Change Split / Day
+                  </button>
+                </div>
               </div>
 
               {todaySchedule?.computedStatus === 'rest' ? (
                 <p className="text-sm text-[#5C6470] dark:text-[#9CA3AF] mb-4">
                   Scheduled as a recovery day. You can still start a custom workout anytime.
                 </p>
+              ) : todaySchedule?.computedStatus === 'missed' ? (
+                <p className="text-sm text-orange-600 dark:text-orange-400 mb-4">
+                  Marked absent today — your workout schedule shifted to the next training day. You can undo or edit this in the Planner.
+                </p>
               ) : (
                 <div className="divide-y divide-[#E2E5E9] dark:divide-[#242932] mb-5">
-                  {(todaySchedule?.assignedExercises?.length
+                  {(todaySchedule
                     ? todaySchedule.assignedExercises
                     : defaultDay?.exercises || []
                   )
-                    .slice(0, 5)
-                    .map((ex: any, i: number) => (
-                      <div key={ex.id || i} className="py-2.5 flex items-center justify-between text-sm">
-                        <span className="font-medium text-[#111315] dark:text-[#F4F5F6] truncate pr-3">
-                          {ex.name}
-                        </span>
-                        <span className="text-xs text-[#5C6470] dark:text-[#9CA3AF] whitespace-nowrap shrink-0">
-                          {ex.muscle_group}
-                          {ex.target_sets ? ` · ${ex.target_sets} sets` : ''}
-                        </span>
-                      </div>
-                    ))}
-                  {!todaySchedule?.assignedExercises?.length && !defaultDay?.exercises?.length && (
+                    .map((ex, i) => {
+                      const exerciseId =
+                        'exercise_id' in ex && typeof ex.exercise_id === 'string' ? ex.exercise_id : ex.id;
+                      const previous = exerciseLibrary.find((item) => item.id === exerciseId)?.latestSession;
+                      const previousSets = previous?.sets
+                        .filter((set) => set.weight !== null || set.reps !== null)
+                        .map((set) => `Set ${set.set_number}: ${set.weight ?? 0} kg × ${set.reps ?? 0}`)
+                        .join(' · ');
+                      return (
+                        <div key={exerciseId || i} className="py-2.5 text-sm">
+                          <div className="flex items-center justify-between gap-3">
+                            <span className="font-medium text-[#111315] dark:text-[#F4F5F6] truncate">
+                              {ex.name}
+                            </span>
+                            <span className="text-xs text-[#5C6470] dark:text-[#9CA3AF] whitespace-nowrap shrink-0">
+                              {ex.muscle_group}
+                              {'category' in ex && ex.category ? ` · ${ex.category}` : ''}
+                              {'target_sets' in ex && ex.target_sets ? ` · ${ex.target_sets} sets` : ''}
+                            </span>
+                          </div>
+                          {previous ? (
+                            <div
+                              className="text-[11px] text-[#5C6470] dark:text-[#9CA3AF] mt-1 truncate"
+                              title={`${previous.sessionDate} · ${previous.workoutDayName} · ${previousSets || 'No logged sets'}`}
+                            >
+                              Last time ({previous.sessionDate}): {previousSets || 'No logged sets'}
+                            </div>
+                          ) : (
+                            <div className="text-[11px] text-[#9CA3AF] mt-1">No previous results yet</div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  {todaySchedule && todaySchedule.assignedExercises.length === 0 && (
+                    <p className="text-sm text-[#5C6470] dark:text-[#9CA3AF] py-3">
+                      No exercises added to this planned day yet — open Planner to customize exercises or add them during the workout.
+                    </p>
+                  )}
+                  {!todaySchedule && !defaultDay?.exercises?.length && (
                     <p className="text-sm text-[#5C6470] dark:text-[#9CA3AF] py-3">
                       Select a workout day or build a custom session in the Workout tab.
                     </p>
@@ -203,15 +266,37 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 {activeSplit ? `${activeSplit.name} · ${activeSplit.days.length} days` : 'Ready when you are'}
               </div>
               <button
-                onClick={() =>
-                  activeSession
-                    ? onResumeWorkout()
-                    : onStartWorkout(todaySchedule?.workout_day_id || defaultDay?.id, todaySchedule?.id)
-                }
+                onClick={() => {
+                  if (activeSession) {
+                    onResumeWorkout();
+                  } else if (todaySchedule && todaySchedule.computedStatus === 'planned') {
+                    onStartWorkout(
+                      todaySchedule.workout_day_id || undefined,
+                      todaySchedule.id,
+                      todaySchedule.title
+                    );
+                  } else if (
+                    todaySchedule &&
+                    (todaySchedule.computedStatus === 'rest' ||
+                      todaySchedule.computedStatus === 'missed')
+                  ) {
+                    onStartWorkout(undefined, undefined, 'Custom Workout');
+                  } else {
+                    onStartWorkout(defaultDay?.id, undefined, defaultDay?.name);
+                  }
+                }}
                 className="inline-flex items-center gap-2 bg-lime-400 hover:bg-lime-300 text-[#0F1114] font-semibold text-sm px-4 py-2.5 rounded-xl transition-colors min-h-[44px] whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Play className="w-4 h-4 fill-current" />
-                <span>{activeSession ? 'Resume Session' : 'Start Workout'}</span>
+                <span>
+                  {activeSession
+                    ? 'Resume Session'
+                    : todaySchedule &&
+                        (todaySchedule.computedStatus === 'rest' ||
+                          todaySchedule.computedStatus === 'missed')
+                      ? 'Start Custom Workout'
+                      : 'Start Workout'}
+                </span>
               </button>
             </div>
           </section>

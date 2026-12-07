@@ -146,14 +146,29 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       }
     }
 
-    if (sess.workout_day_id) {
+    const { data: daySchedules } = await sb
+      .from('workout_schedules')
+      .select('id, workout_day_id, title')
+      .eq('user_id', userId)
+      .eq('scheduled_date', finalDate)
+      .eq('status', 'planned');
+
+    const finalDayNameLower = completedSession.workout_day_name.trim().toLowerCase();
+    const matchingScheduleIds = (daySchedules || [])
+      .filter(
+        (sc: any) =>
+          (sess.workout_day_id && sc.workout_day_id === sess.workout_day_id) ||
+          sc.title.trim().toLowerCase() === finalDayNameLower ||
+          sc.title.trim().toLowerCase() === sess.workout_day_name.trim().toLowerCase()
+      )
+      .map((sc: any) => sc.id);
+
+    if (matchingScheduleIds.length > 0) {
       await sb
         .from('workout_schedules')
         .update({ status: 'completed' })
-        .eq('user_id', userId)
-        .eq('scheduled_date', finalDate)
-        .eq('workout_day_id', sess.workout_day_id)
-        .eq('status', 'planned');
+        .in('id', matchingScheduleIds)
+        .eq('user_id', userId);
     }
 
     return NextResponse.json({

@@ -1,11 +1,15 @@
 {
+  "/api/attendance/[date]/route": "app/api/attendance/[date]/route.js",
   "/api/attendance/route": "app/api/attendance/route.js",
   "/api/auth/auto-session/route": "app/api/auth/auto-session/route.js",
   "/api/auth/status/route": "app/api/auth/status/route.js",
   "/api/exercises/route": "app/api/exercises/route.js",
   "/api/progress-summary/route": "app/api/progress-summary/route.js",
+  "/api/schedules/[id]/route": "app/api/schedules/[id]/route.js",
   "/api/schedules/route": "app/api/schedules/route.js",
+  "/api/schedules/shift/route": "app/api/schedules/shift/route.js",
   "/api/sessions/active/route": "app/api/sessions/active/route.js",
+  "/api/sessions/start/route": "app/api/sessions/start/route.js",
   "/api/settings/route": "app/api/settings/route.js",
   "/api/splits/route": "app/api/splits/route.js",
   "/page": "app/page.js"

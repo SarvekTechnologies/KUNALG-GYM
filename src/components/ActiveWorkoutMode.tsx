@@ -456,6 +456,11 @@ export const ActiveWorkoutMode: React.FC<ActiveWorkoutModeProps> = ({
                       </span>
                     </div>
                   )}
+                  {currentExercise.library_notes && (
+                    <p className="text-xs text-lime-700 dark:text-lime-400 mt-1">
+                      Technique cue: {currentExercise.library_notes}
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -637,7 +642,7 @@ export const ActiveWorkoutMode: React.FC<ActiveWorkoutModeProps> = ({
                 {/* Exercise Notes */}
                 <div className="pt-2">
                   <label className="block text-xs font-medium text-[#5C6470] dark:text-[#9CA3AF] mb-1">
-                    Exercise Notes
+                    Session Notes (shown next time)
                   </label>
                   <input
                     type="text"

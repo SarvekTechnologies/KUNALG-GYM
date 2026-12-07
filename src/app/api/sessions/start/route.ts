@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { jsonError, withAuth } from '@/lib/api-handler';
 import { getLocalToday, hydrateSession, uid } from '@/lib/gym-repo';
+import { parseAssignedExerciseIds } from '@/lib/planner-utils';
 import { getSupabaseAdmin } from '@/lib/supabase-server';
 
 export async function POST(req: NextRequest) {
@@ -39,25 +40,7 @@ export async function POST(req: NextRequest) {
     let resolvedDayId: string | null = null;
     let initialExercises: Array<{ exercise_id: string; target_sets: number }> = [];
 
-    if (typeof workoutDayId === 'string' && workoutDayId) {
-      const { data: day } = await sb
-        .from('workout_days')
-        .select('*')
-        .eq('id', workoutDayId)
-        .eq('user_id', userId)
-        .maybeSingle();
-      if (day) {
-        resolvedDayId = day.id;
-        dayName = day.name;
-        dayCategory = day.category;
-        const { data: dayEx } = await sb
-          .from('workout_day_exercises')
-          .select('exercise_id, target_sets')
-          .eq('workout_day_id', day.id)
-          .order('sort_order', { ascending: true });
-        initialExercises = (dayEx || []) as any[];
-      }
-    } else if (typeof scheduleId === 'string' && scheduleId) {
+    if (typeof scheduleId === 'string' && scheduleId) {
       const { data: sched } = await sb
         .from('workout_schedules')
         .select('*')
@@ -84,14 +67,30 @@ export async function POST(req: NextRequest) {
             initialExercises = (dayEx || []) as any[];
           }
         }
-        const extraIds = Array.isArray(sched.assigned_exercise_ids_json)
-          ? sched.assigned_exercise_ids_json
-          : [];
+        const extraIds = parseAssignedExerciseIds(sched.assigned_exercise_ids_json);
         for (const eid of extraIds) {
           if (!initialExercises.some((ie) => ie.exercise_id === eid)) {
             initialExercises.push({ exercise_id: eid, target_sets: 3 });
           }
         }
+      }
+    } else if (typeof workoutDayId === 'string' && workoutDayId) {
+      const { data: day } = await sb
+        .from('workout_days')
+        .select('*')
+        .eq('id', workoutDayId)
+        .eq('user_id', userId)
+        .maybeSingle();
+      if (day) {
+        resolvedDayId = day.id;
+        dayName = day.name;
+        dayCategory = day.category;
+        const { data: dayEx } = await sb
+          .from('workout_day_exercises')
+          .select('exercise_id, target_sets')
+          .eq('workout_day_id', day.id)
+          .order('sort_order', { ascending: true });
+        initialExercises = (dayEx || []) as any[];
       }
     }
 

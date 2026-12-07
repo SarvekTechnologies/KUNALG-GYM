@@ -12011,6 +12011,9 @@ const WorkoutPlanner = ({ allDays, todayDate, onStartScheduledWorkout, onBack, o
     const [planStatus, setPlanStatus] = (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["useState"])('planned');
     const [planMoveDate, setPlanMoveDate] = (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["useState"])('');
     const [planNotes, setPlanNotes] = (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["useState"])('');
+    const [repeatPlan, setRepeatPlan] = (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["useState"])(false);
+    const [repeatEveryDays, setRepeatEveryDays] = (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["useState"])(3);
+    const [repeatUntil, setRepeatUntil] = (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["useState"])('');
     const loadSchedules = async ()=>{
         setLoading(true);
         try {
@@ -12033,6 +12036,9 @@ const WorkoutPlanner = ({ allDays, todayDate, onStartScheduledWorkout, onBack, o
         setPlanDayId(allDays[0]?.id || '');
         setPlanTitle(allDays[0]?.name || 'Planned Workout');
         setPlanNotes('');
+        setRepeatPlan(false);
+        setRepeatEveryDays(3);
+        setRepeatUntil(addDaysIso(new Date(`${date}T12:00:00Z`), 30));
     };
     const openEditSchedule = (item)=>{
         setEditingSchedule(item);
@@ -12042,6 +12048,7 @@ const WorkoutPlanner = ({ allDays, todayDate, onStartScheduledWorkout, onBack, o
         setPlanDayId(item.workout_day_id || '');
         setPlanTitle(item.title);
         setPlanNotes(item.notes || '');
+        setRepeatPlan(false);
     };
     const handleSavePlan = async (e)=>{
         e.preventDefault();
@@ -12057,14 +12064,19 @@ const WorkoutPlanner = ({ allDays, todayDate, onStartScheduledWorkout, onBack, o
                 });
                 onNotify('Updated workout plan');
             } else {
-                await __TURBOPACK__imported__module__$5b$project$5d2f$src$2f$lib$2f$api$2e$ts__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["api"].post('/schedules', {
+                const result = await __TURBOPACK__imported__module__$5b$project$5d2f$src$2f$lib$2f$api$2e$ts__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["api"].post('/schedules', {
                     scheduled_date: planMoveDate,
                     workout_day_id: planStatus === 'rest' ? null : planDayId || null,
                     title: planStatus === 'rest' ? 'Rest & Recovery' : planTitle.trim() || 'Planned Workout',
                     status: planStatus,
-                    notes: planNotes
+                    notes: planNotes,
+                    ...repeatPlan ? {
+                        repeat_every_days: repeatEveryDays,
+                        repeat_until: repeatUntil
+                    } : {}
                 });
-                onNotify(`Scheduled ${planStatus === 'rest' ? 'Rest Day' : planTitle} for ${planMoveDate}`);
+                const createdCount = result?.created || 1;
+                onNotify(createdCount > 1 ? `Scheduled ${createdCount} ${planStatus === 'rest' ? 'rest days' : 'workouts'}` : `Scheduled ${planStatus === 'rest' ? 'Rest Day' : planTitle} for ${planMoveDate}`);
             }
             setModalDate(null);
             await loadSchedules();
@@ -12099,11 +12111,11 @@ const WorkoutPlanner = ({ allDays, todayDate, onStartScheduledWorkout, onBack, o
                 return `${monthAnchor}-${String(i + 1).padStart(2, '0')}`;
             });
         }
-        // Custom range (cap at 60 days to keep layout fast)
+        // Custom range (cap at one year to keep layout fast)
         const start = new Date(`${customStart}T12:00:00Z`);
         const end = new Date(`${customEnd}T12:00:00Z`);
         const list = [];
-        for(let d = new Date(start); d <= end && list.length < 60; d.setUTCDate(d.getUTCDate() + 1)){
+        for(let d = new Date(start); d <= end && list.length < 367; d.setUTCDate(d.getUTCDate() + 1)){
             list.push(d.toISOString().slice(0, 10));
         }
         return list;
@@ -12136,12 +12148,12 @@ const WorkoutPlanner = ({ allDays, todayDate, onStartScheduledWorkout, onBack, o
                                     className: "w-4 h-4"
                                 }, void 0, false, {
                                     fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                    lineNumber: 174,
+                                    lineNumber: 192,
                                     columnNumber: 13
                                 }, ("TURBOPACK compile-time value", void 0))
                             }, void 0, false, {
                                 fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                lineNumber: 170,
+                                lineNumber: 188,
                                 columnNumber: 11
                             }, ("TURBOPACK compile-time value", void 0)),
                             /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("div", {
@@ -12151,7 +12163,7 @@ const WorkoutPlanner = ({ allDays, todayDate, onStartScheduledWorkout, onBack, o
                                         children: "Workout Planner"
                                     }, void 0, false, {
                                         fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                        lineNumber: 177,
+                                        lineNumber: 195,
                                         columnNumber: 13
                                     }, ("TURBOPACK compile-time value", void 0)),
                                     /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("p", {
@@ -12159,19 +12171,19 @@ const WorkoutPlanner = ({ allDays, todayDate, onStartScheduledWorkout, onBack, o
                                         children: "Schedule upcoming workouts and rest days separately from completed logs."
                                     }, void 0, false, {
                                         fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                        lineNumber: 180,
+                                        lineNumber: 198,
                                         columnNumber: 13
                                     }, ("TURBOPACK compile-time value", void 0))
                                 ]
                             }, void 0, true, {
                                 fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                lineNumber: 176,
+                                lineNumber: 194,
                                 columnNumber: 11
                             }, ("TURBOPACK compile-time value", void 0))
                         ]
                     }, void 0, true, {
                         fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                        lineNumber: 169,
+                        lineNumber: 187,
                         columnNumber: 9
                     }, ("TURBOPACK compile-time value", void 0)),
                     /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("div", {
@@ -12195,18 +12207,18 @@ const WorkoutPlanner = ({ allDays, todayDate, onStartScheduledWorkout, onBack, o
                                 children: label
                             }, key, false, {
                                 fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                lineNumber: 194,
+                                lineNumber: 212,
                                 columnNumber: 13
                             }, ("TURBOPACK compile-time value", void 0)))
                     }, void 0, false, {
                         fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                        lineNumber: 186,
+                        lineNumber: 204,
                         columnNumber: 9
                     }, ("TURBOPACK compile-time value", void 0))
                 ]
             }, void 0, true, {
                 fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                lineNumber: 168,
+                lineNumber: 186,
                 columnNumber: 7
             }, ("TURBOPACK compile-time value", void 0)),
             /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("div", {
@@ -12226,14 +12238,14 @@ const WorkoutPlanner = ({ allDays, todayDate, onStartScheduledWorkout, onBack, o
                                         className: "w-4 h-4"
                                     }, void 0, false, {
                                         fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                        lineNumber: 221,
+                                        lineNumber: 239,
                                         columnNumber: 15
                                     }, ("TURBOPACK compile-time value", void 0)),
                                     " Previous Week"
                                 ]
                             }, void 0, true, {
                                 fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                lineNumber: 213,
+                                lineNumber: 231,
                                 columnNumber: 13
                             }, ("TURBOPACK compile-time value", void 0)),
                             /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("div", {
@@ -12245,7 +12257,7 @@ const WorkoutPlanner = ({ allDays, todayDate, onStartScheduledWorkout, onBack, o
                                 ]
                             }, void 0, true, {
                                 fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                lineNumber: 223,
+                                lineNumber: 241,
                                 columnNumber: 13
                             }, ("TURBOPACK compile-time value", void 0)),
                             /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("button", {
@@ -12261,19 +12273,19 @@ const WorkoutPlanner = ({ allDays, todayDate, onStartScheduledWorkout, onBack, o
                                         className: "w-4 h-4"
                                     }, void 0, false, {
                                         fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                        lineNumber: 234,
+                                        lineNumber: 252,
                                         columnNumber: 25
                                     }, ("TURBOPACK compile-time value", void 0))
                                 ]
                             }, void 0, true, {
                                 fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                lineNumber: 226,
+                                lineNumber: 244,
                                 columnNumber: 13
                             }, ("TURBOPACK compile-time value", void 0))
                         ]
                     }, void 0, true, {
                         fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                        lineNumber: 212,
+                        lineNumber: 230,
                         columnNumber: 11
                     }, ("TURBOPACK compile-time value", void 0)),
                     viewMode === 'monthly' && /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("div", {
@@ -12286,14 +12298,14 @@ const WorkoutPlanner = ({ allDays, todayDate, onStartScheduledWorkout, onBack, o
                                         className: "w-4 h-4 text-lime-500"
                                     }, void 0, false, {
                                         fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                        lineNumber: 242,
+                                        lineNumber: 260,
                                         columnNumber: 15
                                     }, ("TURBOPACK compile-time value", void 0)),
                                     "Select Month"
                                 ]
                             }, void 0, true, {
                                 fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                lineNumber: 241,
+                                lineNumber: 259,
                                 columnNumber: 13
                             }, ("TURBOPACK compile-time value", void 0)),
                             /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("input", {
@@ -12303,13 +12315,13 @@ const WorkoutPlanner = ({ allDays, todayDate, onStartScheduledWorkout, onBack, o
                                 className: "px-3 py-2 rounded-xl bg-[#F8F9FA] dark:bg-[#111317] border border-[#E2E5E9] dark:border-[#2A2F38] text-xs min-h-[40px]"
                             }, void 0, false, {
                                 fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                lineNumber: 245,
+                                lineNumber: 263,
                                 columnNumber: 13
                             }, ("TURBOPACK compile-time value", void 0))
                         ]
                     }, void 0, true, {
                         fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                        lineNumber: 240,
+                        lineNumber: 258,
                         columnNumber: 11
                     }, ("TURBOPACK compile-time value", void 0)),
                     viewMode === 'custom' && /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("div", {
@@ -12320,7 +12332,7 @@ const WorkoutPlanner = ({ allDays, todayDate, onStartScheduledWorkout, onBack, o
                                 children: "Date Range:"
                             }, void 0, false, {
                                 fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                lineNumber: 256,
+                                lineNumber: 274,
                                 columnNumber: 13
                             }, ("TURBOPACK compile-time value", void 0)),
                             /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("input", {
@@ -12330,7 +12342,7 @@ const WorkoutPlanner = ({ allDays, todayDate, onStartScheduledWorkout, onBack, o
                                 className: "px-3 py-2 rounded-xl bg-[#F8F9FA] dark:bg-[#111317] border border-[#E2E5E9] dark:border-[#2A2F38] text-xs min-h-[40px]"
                             }, void 0, false, {
                                 fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                lineNumber: 257,
+                                lineNumber: 275,
                                 columnNumber: 13
                             }, ("TURBOPACK compile-time value", void 0)),
                             /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("span", {
@@ -12338,7 +12350,7 @@ const WorkoutPlanner = ({ allDays, todayDate, onStartScheduledWorkout, onBack, o
                                 children: "to"
                             }, void 0, false, {
                                 fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                lineNumber: 263,
+                                lineNumber: 281,
                                 columnNumber: 13
                             }, ("TURBOPACK compile-time value", void 0)),
                             /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("input", {
@@ -12348,26 +12360,26 @@ const WorkoutPlanner = ({ allDays, todayDate, onStartScheduledWorkout, onBack, o
                                 className: "px-3 py-2 rounded-xl bg-[#F8F9FA] dark:bg-[#111317] border border-[#E2E5E9] dark:border-[#2A2F38] text-xs min-h-[40px]"
                             }, void 0, false, {
                                 fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                lineNumber: 264,
+                                lineNumber: 282,
                                 columnNumber: 13
                             }, ("TURBOPACK compile-time value", void 0))
                         ]
                     }, void 0, true, {
                         fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                        lineNumber: 255,
+                        lineNumber: 273,
                         columnNumber: 11
                     }, ("TURBOPACK compile-time value", void 0))
                 ]
             }, void 0, true, {
                 fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                lineNumber: 210,
+                lineNumber: 228,
                 columnNumber: 7
             }, ("TURBOPACK compile-time value", void 0)),
             loading ? /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("div", {
                 className: "h-48 rounded-2xl bg-white dark:bg-[#171A1F] animate-pulse"
             }, void 0, false, {
                 fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                lineNumber: 275,
+                lineNumber: 293,
                 columnNumber: 9
             }, ("TURBOPACK compile-time value", void 0)) : /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("div", {
                 className: "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-3",
@@ -12393,7 +12405,7 @@ const WorkoutPlanner = ({ allDays, todayDate, onStartScheduledWorkout, onBack, o
                                                 children: dayLabel
                                             }, void 0, false, {
                                                 fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                                lineNumber: 299,
+                                                lineNumber: 317,
                                                 columnNumber: 21
                                             }, ("TURBOPACK compile-time value", void 0)),
                                             isToday && /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("span", {
@@ -12401,13 +12413,13 @@ const WorkoutPlanner = ({ allDays, todayDate, onStartScheduledWorkout, onBack, o
                                                 children: "Today"
                                             }, void 0, false, {
                                                 fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                                lineNumber: 303,
+                                                lineNumber: 321,
                                                 columnNumber: 23
                                             }, ("TURBOPACK compile-time value", void 0))
                                         ]
                                     }, void 0, true, {
                                         fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                        lineNumber: 298,
+                                        lineNumber: 316,
                                         columnNumber: 19
                                     }, ("TURBOPACK compile-time value", void 0)),
                                     /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("div", {
@@ -12424,7 +12436,7 @@ const WorkoutPlanner = ({ allDays, todayDate, onStartScheduledWorkout, onBack, o
                                                                 children: item.computedStatus === 'planned' && dateStr >= todayDate ? 'Upcoming' : item.computedStatus
                                                             }, void 0, false, {
                                                                 fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                                                lineNumber: 319,
+                                                                lineNumber: 337,
                                                                 columnNumber: 27
                                                             }, ("TURBOPACK compile-time value", void 0)),
                                                             /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("div", {
@@ -12432,7 +12444,7 @@ const WorkoutPlanner = ({ allDays, todayDate, onStartScheduledWorkout, onBack, o
                                                                 children: item.title
                                                             }, void 0, false, {
                                                                 fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                                                lineNumber: 324,
+                                                                lineNumber: 342,
                                                                 columnNumber: 27
                                                             }, ("TURBOPACK compile-time value", void 0)),
                                                             /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("div", {
@@ -12443,13 +12455,13 @@ const WorkoutPlanner = ({ allDays, todayDate, onStartScheduledWorkout, onBack, o
                                                                 ]
                                                             }, void 0, true, {
                                                                 fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                                                lineNumber: 327,
+                                                                lineNumber: 345,
                                                                 columnNumber: 27
                                                             }, ("TURBOPACK compile-time value", void 0))
                                                         ]
                                                     }, void 0, true, {
                                                         fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                                        lineNumber: 315,
+                                                        lineNumber: 333,
                                                         columnNumber: 25
                                                     }, ("TURBOPACK compile-time value", void 0)),
                                                     item.computedStatus !== 'rest' && item.computedStatus !== 'completed' && /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("button", {
@@ -12460,37 +12472,37 @@ const WorkoutPlanner = ({ allDays, todayDate, onStartScheduledWorkout, onBack, o
                                                                 className: "w-3 h-3 fill-current"
                                                             }, void 0, false, {
                                                                 fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                                                lineNumber: 340,
+                                                                lineNumber: 358,
                                                                 columnNumber: 29
                                                             }, ("TURBOPACK compile-time value", void 0)),
                                                             /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("span", {
                                                                 children: "Start"
                                                             }, void 0, false, {
                                                                 fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                                                lineNumber: 341,
+                                                                lineNumber: 359,
                                                                 columnNumber: 29
                                                             }, ("TURBOPACK compile-time value", void 0))
                                                         ]
                                                     }, void 0, true, {
                                                         fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                                        lineNumber: 336,
+                                                        lineNumber: 354,
                                                         columnNumber: 27
                                                     }, ("TURBOPACK compile-time value", void 0))
                                                 ]
                                             }, item.id, true, {
                                                 fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                                lineNumber: 311,
+                                                lineNumber: 329,
                                                 columnNumber: 23
                                             }, ("TURBOPACK compile-time value", void 0)))
                                     }, void 0, false, {
                                         fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                        lineNumber: 309,
+                                        lineNumber: 327,
                                         columnNumber: 19
                                     }, ("TURBOPACK compile-time value", void 0))
                                 ]
                             }, void 0, true, {
                                 fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                lineNumber: 297,
+                                lineNumber: 315,
                                 columnNumber: 17
                             }, ("TURBOPACK compile-time value", void 0)),
                             /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("button", {
@@ -12501,32 +12513,32 @@ const WorkoutPlanner = ({ allDays, todayDate, onStartScheduledWorkout, onBack, o
                                         className: "w-3.5 h-3.5"
                                     }, void 0, false, {
                                         fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                        lineNumber: 353,
+                                        lineNumber: 371,
                                         columnNumber: 19
                                     }, ("TURBOPACK compile-time value", void 0)),
                                     /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("span", {
                                         children: "Plan"
                                     }, void 0, false, {
                                         fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                        lineNumber: 354,
+                                        lineNumber: 372,
                                         columnNumber: 19
                                     }, ("TURBOPACK compile-time value", void 0))
                                 ]
                             }, void 0, true, {
                                 fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                lineNumber: 349,
+                                lineNumber: 367,
                                 columnNumber: 17
                             }, ("TURBOPACK compile-time value", void 0))
                         ]
                     }, dateStr, true, {
                         fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                        lineNumber: 289,
+                        lineNumber: 307,
                         columnNumber: 15
                     }, ("TURBOPACK compile-time value", void 0));
                 })
             }, void 0, false, {
                 fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                lineNumber: 277,
+                lineNumber: 295,
                 columnNumber: 9
             }, ("TURBOPACK compile-time value", void 0)),
             modalDate && /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("div", {
@@ -12543,7 +12555,7 @@ const WorkoutPlanner = ({ allDays, todayDate, onStartScheduledWorkout, onBack, o
                                     children: editingSchedule ? 'Edit Planned Day' : 'Schedule Workout'
                                 }, void 0, false, {
                                     fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                    lineNumber: 370,
+                                    lineNumber: 388,
                                     columnNumber: 15
                                 }, ("TURBOPACK compile-time value", void 0)),
                                 /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("button", {
@@ -12554,18 +12566,18 @@ const WorkoutPlanner = ({ allDays, todayDate, onStartScheduledWorkout, onBack, o
                                         className: "w-5 h-5"
                                     }, void 0, false, {
                                         fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                        lineNumber: 374,
+                                        lineNumber: 392,
                                         columnNumber: 17
                                     }, ("TURBOPACK compile-time value", void 0))
                                 }, void 0, false, {
                                     fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                    lineNumber: 373,
+                                    lineNumber: 391,
                                     columnNumber: 15
                                 }, ("TURBOPACK compile-time value", void 0))
                             ]
                         }, void 0, true, {
                             fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                            lineNumber: 369,
+                            lineNumber: 387,
                             columnNumber: 13
                         }, ("TURBOPACK compile-time value", void 0)),
                         /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("div", {
@@ -12578,7 +12590,7 @@ const WorkoutPlanner = ({ allDays, todayDate, onStartScheduledWorkout, onBack, o
                                     children: "Workout Day"
                                 }, void 0, false, {
                                     fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                    lineNumber: 379,
+                                    lineNumber: 397,
                                     columnNumber: 15
                                 }, ("TURBOPACK compile-time value", void 0)),
                                 /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("button", {
@@ -12588,13 +12600,13 @@ const WorkoutPlanner = ({ allDays, todayDate, onStartScheduledWorkout, onBack, o
                                     children: "Rest Day"
                                 }, void 0, false, {
                                     fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                    lineNumber: 390,
+                                    lineNumber: 408,
                                     columnNumber: 15
                                 }, ("TURBOPACK compile-time value", void 0))
                             ]
                         }, void 0, true, {
                             fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                            lineNumber: 378,
+                            lineNumber: 396,
                             columnNumber: 13
                         }, ("TURBOPACK compile-time value", void 0)),
                         /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("div", {
@@ -12604,25 +12616,134 @@ const WorkoutPlanner = ({ allDays, todayDate, onStartScheduledWorkout, onBack, o
                                     children: "Scheduled Date (Move to change date)"
                                 }, void 0, false, {
                                     fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                    lineNumber: 404,
+                                    lineNumber: 422,
                                     columnNumber: 15
                                 }, ("TURBOPACK compile-time value", void 0)),
                                 /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("input", {
                                     type: "date",
                                     value: planMoveDate,
-                                    onChange: (e)=>setPlanMoveDate(e.target.value),
+                                    onChange: (e)=>{
+                                        const date = e.target.value;
+                                        setPlanMoveDate(date);
+                                        if (repeatUntil && repeatUntil < date) setRepeatUntil(date);
+                                    },
                                     className: "w-full px-3.5 py-2.5 rounded-xl bg-[#F8F9FA] dark:bg-[#0F1114] border border-[#E2E5E9] dark:border-[#2A2F38] text-sm min-h-[44px]",
                                     required: true
                                 }, void 0, false, {
                                     fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                    lineNumber: 407,
+                                    lineNumber: 425,
                                     columnNumber: 15
                                 }, ("TURBOPACK compile-time value", void 0))
                             ]
                         }, void 0, true, {
                             fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                            lineNumber: 403,
+                            lineNumber: 421,
                             columnNumber: 13
+                        }, ("TURBOPACK compile-time value", void 0)),
+                        !editingSchedule && /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("div", {
+                            className: "p-3.5 rounded-xl bg-[#F8F9FA] dark:bg-[#111317] border border-[#E2E5E9] dark:border-[#2A2F38] space-y-3",
+                            children: [
+                                /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("label", {
+                                    className: "flex items-center gap-2 text-sm font-medium cursor-pointer",
+                                    children: [
+                                        /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("input", {
+                                            type: "checkbox",
+                                            checked: repeatPlan,
+                                            onChange: (e)=>setRepeatPlan(e.target.checked),
+                                            className: "w-4 h-4 accent-lime-400"
+                                        }, void 0, false, {
+                                            fileName: "[project]/src/components/WorkoutPlanner.tsx",
+                                            lineNumber: 441,
+                                            columnNumber: 19
+                                        }, ("TURBOPACK compile-time value", void 0)),
+                                        "Repeat this ",
+                                        planStatus === 'rest' ? 'rest day' : 'workout'
+                                    ]
+                                }, void 0, true, {
+                                    fileName: "[project]/src/components/WorkoutPlanner.tsx",
+                                    lineNumber: 440,
+                                    columnNumber: 17
+                                }, ("TURBOPACK compile-time value", void 0)),
+                                repeatPlan && /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("div", {
+                                    className: "grid grid-cols-2 gap-3",
+                                    children: [
+                                        /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("div", {
+                                            children: [
+                                                /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("label", {
+                                                    className: "block text-xs font-medium text-[#5C6470] dark:text-[#9CA3AF] mb-1",
+                                                    children: "Repeat every (days)"
+                                                }, void 0, false, {
+                                                    fileName: "[project]/src/components/WorkoutPlanner.tsx",
+                                                    lineNumber: 452,
+                                                    columnNumber: 23
+                                                }, ("TURBOPACK compile-time value", void 0)),
+                                                /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("input", {
+                                                    type: "number",
+                                                    min: 1,
+                                                    max: 366,
+                                                    step: 1,
+                                                    value: repeatEveryDays,
+                                                    onChange: (e)=>setRepeatEveryDays(Number(e.target.value)),
+                                                    className: "w-full px-3 py-2.5 rounded-xl bg-white dark:bg-[#0F1114] border border-[#E2E5E9] dark:border-[#2A2F38] text-sm min-h-[44px]",
+                                                    required: true
+                                                }, void 0, false, {
+                                                    fileName: "[project]/src/components/WorkoutPlanner.tsx",
+                                                    lineNumber: 455,
+                                                    columnNumber: 23
+                                                }, ("TURBOPACK compile-time value", void 0))
+                                            ]
+                                        }, void 0, true, {
+                                            fileName: "[project]/src/components/WorkoutPlanner.tsx",
+                                            lineNumber: 451,
+                                            columnNumber: 21
+                                        }, ("TURBOPACK compile-time value", void 0)),
+                                        /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("div", {
+                                            children: [
+                                                /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("label", {
+                                                    className: "block text-xs font-medium text-[#5C6470] dark:text-[#9CA3AF] mb-1",
+                                                    children: "Repeat through"
+                                                }, void 0, false, {
+                                                    fileName: "[project]/src/components/WorkoutPlanner.tsx",
+                                                    lineNumber: 467,
+                                                    columnNumber: 23
+                                                }, ("TURBOPACK compile-time value", void 0)),
+                                                /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("input", {
+                                                    type: "date",
+                                                    value: repeatUntil,
+                                                    min: planMoveDate,
+                                                    onChange: (e)=>setRepeatUntil(e.target.value),
+                                                    className: "w-full px-3 py-2.5 rounded-xl bg-white dark:bg-[#0F1114] border border-[#E2E5E9] dark:border-[#2A2F38] text-sm min-h-[44px]",
+                                                    required: true
+                                                }, void 0, false, {
+                                                    fileName: "[project]/src/components/WorkoutPlanner.tsx",
+                                                    lineNumber: 470,
+                                                    columnNumber: 23
+                                                }, ("TURBOPACK compile-time value", void 0))
+                                            ]
+                                        }, void 0, true, {
+                                            fileName: "[project]/src/components/WorkoutPlanner.tsx",
+                                            lineNumber: 466,
+                                            columnNumber: 21
+                                        }, ("TURBOPACK compile-time value", void 0)),
+                                        /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("p", {
+                                            className: "col-span-2 text-xs text-[#5C6470] dark:text-[#9CA3AF]",
+                                            children: "Repeats from the scheduled date through the selected end date (up to 1 year)."
+                                        }, void 0, false, {
+                                            fileName: "[project]/src/components/WorkoutPlanner.tsx",
+                                            lineNumber: 479,
+                                            columnNumber: 21
+                                        }, ("TURBOPACK compile-time value", void 0))
+                                    ]
+                                }, void 0, true, {
+                                    fileName: "[project]/src/components/WorkoutPlanner.tsx",
+                                    lineNumber: 450,
+                                    columnNumber: 19
+                                }, ("TURBOPACK compile-time value", void 0))
+                            ]
+                        }, void 0, true, {
+                            fileName: "[project]/src/components/WorkoutPlanner.tsx",
+                            lineNumber: 439,
+                            columnNumber: 15
                         }, ("TURBOPACK compile-time value", void 0)),
                         planStatus === 'planned' && /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])(__TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["Fragment"], {
                             children: [
@@ -12633,7 +12754,7 @@ const WorkoutPlanner = ({ allDays, todayDate, onStartScheduledWorkout, onBack, o
                                             children: "Assign Workout Template"
                                         }, void 0, false, {
                                             fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                            lineNumber: 419,
+                                            lineNumber: 490,
                                             columnNumber: 19
                                         }, ("TURBOPACK compile-time value", void 0)),
                                         /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("select", {
@@ -12650,7 +12771,7 @@ const WorkoutPlanner = ({ allDays, todayDate, onStartScheduledWorkout, onBack, o
                                                     children: "Custom Workout Title"
                                                 }, void 0, false, {
                                                     fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                                    lineNumber: 431,
+                                                    lineNumber: 502,
                                                     columnNumber: 21
                                                 }, ("TURBOPACK compile-time value", void 0)),
                                                 allDays.map((d)=>/*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("option", {
@@ -12663,19 +12784,19 @@ const WorkoutPlanner = ({ allDays, todayDate, onStartScheduledWorkout, onBack, o
                                                         ]
                                                     }, d.id, true, {
                                                         fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                                        lineNumber: 433,
+                                                        lineNumber: 504,
                                                         columnNumber: 23
                                                     }, ("TURBOPACK compile-time value", void 0)))
                                             ]
                                         }, void 0, true, {
                                             fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                            lineNumber: 422,
+                                            lineNumber: 493,
                                             columnNumber: 19
                                         }, ("TURBOPACK compile-time value", void 0))
                                     ]
                                 }, void 0, true, {
                                     fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                    lineNumber: 418,
+                                    lineNumber: 489,
                                     columnNumber: 17
                                 }, ("TURBOPACK compile-time value", void 0)),
                                 /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("div", {
@@ -12685,7 +12806,7 @@ const WorkoutPlanner = ({ allDays, todayDate, onStartScheduledWorkout, onBack, o
                                             children: "Title"
                                         }, void 0, false, {
                                             fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                            lineNumber: 441,
+                                            lineNumber: 512,
                                             columnNumber: 19
                                         }, ("TURBOPACK compile-time value", void 0)),
                                         /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("input", {
@@ -12696,19 +12817,19 @@ const WorkoutPlanner = ({ allDays, todayDate, onStartScheduledWorkout, onBack, o
                                             required: true
                                         }, void 0, false, {
                                             fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                            lineNumber: 444,
+                                            lineNumber: 515,
                                             columnNumber: 19
                                         }, ("TURBOPACK compile-time value", void 0))
                                     ]
                                 }, void 0, true, {
                                     fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                    lineNumber: 440,
+                                    lineNumber: 511,
                                     columnNumber: 17
                                 }, ("TURBOPACK compile-time value", void 0))
                             ]
                         }, void 0, true, {
                             fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                            lineNumber: 417,
+                            lineNumber: 488,
                             columnNumber: 15
                         }, ("TURBOPACK compile-time value", void 0)),
                         /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("div", {
@@ -12718,7 +12839,7 @@ const WorkoutPlanner = ({ allDays, todayDate, onStartScheduledWorkout, onBack, o
                                     children: "Notes"
                                 }, void 0, false, {
                                     fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                    lineNumber: 456,
+                                    lineNumber: 527,
                                     columnNumber: 15
                                 }, ("TURBOPACK compile-time value", void 0)),
                                 /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("input", {
@@ -12729,13 +12850,13 @@ const WorkoutPlanner = ({ allDays, todayDate, onStartScheduledWorkout, onBack, o
                                     className: "w-full px-3.5 py-2.5 rounded-xl bg-[#F8F9FA] dark:bg-[#0F1114] border border-[#E2E5E9] dark:border-[#2A2F38] text-sm min-h-[44px]"
                                 }, void 0, false, {
                                     fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                    lineNumber: 459,
+                                    lineNumber: 530,
                                     columnNumber: 15
                                 }, ("TURBOPACK compile-time value", void 0))
                             ]
                         }, void 0, true, {
                             fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                            lineNumber: 455,
+                            lineNumber: 526,
                             columnNumber: 13
                         }, ("TURBOPACK compile-time value", void 0)),
                         /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("div", {
@@ -12750,24 +12871,24 @@ const WorkoutPlanner = ({ allDays, todayDate, onStartScheduledWorkout, onBack, o
                                             className: "w-4 h-4"
                                         }, void 0, false, {
                                             fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                            lineNumber: 475,
+                                            lineNumber: 546,
                                             columnNumber: 19
                                         }, ("TURBOPACK compile-time value", void 0)),
                                         /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("span", {
                                             children: "Delete"
                                         }, void 0, false, {
                                             fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                            lineNumber: 476,
+                                            lineNumber: 547,
                                             columnNumber: 19
                                         }, ("TURBOPACK compile-time value", void 0))
                                     ]
                                 }, void 0, true, {
                                     fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                    lineNumber: 470,
+                                    lineNumber: 541,
                                     columnNumber: 17
                                 }, ("TURBOPACK compile-time value", void 0)) : /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("div", {}, void 0, false, {
                                     fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                    lineNumber: 479,
+                                    lineNumber: 550,
                                     columnNumber: 17
                                 }, ("TURBOPACK compile-time value", void 0)),
                                 /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("div", {
@@ -12780,7 +12901,7 @@ const WorkoutPlanner = ({ allDays, todayDate, onStartScheduledWorkout, onBack, o
                                             children: "Cancel"
                                         }, void 0, false, {
                                             fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                            lineNumber: 482,
+                                            lineNumber: 553,
                                             columnNumber: 17
                                         }, ("TURBOPACK compile-time value", void 0)),
                                         /*#__PURE__*/ (0, __TURBOPACK__imported__module__$5b$project$5d2f$node_modules$2f$next$2f$dist$2f$server$2f$route$2d$modules$2f$app$2d$page$2f$vendored$2f$ssr$2f$react$2d$jsx$2d$dev$2d$runtime$2e$js__$5b$app$2d$ssr$5d$__$28$ecmascript$29$__["jsxDEV"])("button", {
@@ -12789,36 +12910,36 @@ const WorkoutPlanner = ({ allDays, todayDate, onStartScheduledWorkout, onBack, o
                                             children: "Save Plan"
                                         }, void 0, false, {
                                             fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                            lineNumber: 489,
+                                            lineNumber: 560,
                                             columnNumber: 17
                                         }, ("TURBOPACK compile-time value", void 0))
                                     ]
                                 }, void 0, true, {
                                     fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                                    lineNumber: 481,
+                                    lineNumber: 552,
                                     columnNumber: 15
                                 }, ("TURBOPACK compile-time value", void 0))
                             ]
                         }, void 0, true, {
                             fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                            lineNumber: 468,
+                            lineNumber: 539,
                             columnNumber: 13
                         }, ("TURBOPACK compile-time value", void 0))
                     ]
                 }, void 0, true, {
                     fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                    lineNumber: 365,
+                    lineNumber: 383,
                     columnNumber: 11
                 }, ("TURBOPACK compile-time value", void 0))
             }, void 0, false, {
                 fileName: "[project]/src/components/WorkoutPlanner.tsx",
-                lineNumber: 364,
+                lineNumber: 382,
                 columnNumber: 9
             }, ("TURBOPACK compile-time value", void 0))
         ]
     }, void 0, true, {
         fileName: "[project]/src/components/WorkoutPlanner.tsx",
-        lineNumber: 167,
+        lineNumber: 185,
         columnNumber: 5
     }, ("TURBOPACK compile-time value", void 0));
 };

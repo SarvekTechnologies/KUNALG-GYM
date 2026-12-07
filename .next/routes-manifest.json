@@ -334,6 +334,12 @@
       "namedRegex": "^/api/schedules(?:/)?$"
     },
     {
+      "page": "/api/schedules/shift",
+      "regex": "^/api/schedules/shift(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/schedules/shift(?:/)?$"
+    },
+    {
       "page": "/api/sessions/active",
       "regex": "^/api/sessions/active(?:/)?$",
       "routeKeys": {},
