@@ -1,6 +1,0 @@
-{
-  "version": 3,
-  "sources": [],
-  "sections": [
-    {"offset": {"line": 3, "column": 0}, "map": {"version":3,"sources":["file:///Users/kunalbansal/TECH/KUNAL-GYM/KUNAL-GYM-TRACKER/src/app/api/health/route.ts"],"sourcesContent":["import { NextResponse } from 'next/server';\n\nexport async function GET() {\n  return NextResponse.json({\n    ok: true,\n    storage: 'local',\n  });\n}\n"],"names":["GET","json","ok","storage"],"mappings":";;;;AAAA;;AAEO,eAAeA;IACpB,OAAO,gJAAY,CAACC,IAAI,CAAC;QACvBC,IAAI;QACJC,SAAS;IACX;AACF"}}]
-}

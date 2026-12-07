@@ -1,1 +1,0 @@
-globalThis.__RSC_MANIFEST=(globalThis.__RSC_MANIFEST||{});globalThis.__RSC_MANIFEST["/api/health/route"]={"moduleLoading":{"prefix":"/_next/"},"ssrModuleMapping":{},"edgeSSRModuleMapping":{},"clientModules":{},"entryCSSFiles":{"/Users/kunalbansal/TECH/KUNAL-GYM/KUNAL-GYM-TRACKER/src/app/api/health/route":[]},"rscModuleMapping":{},"edgeRscModuleMapping":{}};

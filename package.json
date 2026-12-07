@@ -7,7 +7,7 @@
     "dev": "node scripts/next-runner.mjs dev",
     "start": "node scripts/next-runner.mjs start",
     "build": "next build",
-    "clean": "rm -rf .next dist",
+    "clean": "node -e \"for (const d of ['.next','dist']) require('fs').rmSync(d, { recursive: true, force: true })\"",
     "lint": "tsc --noEmit"
   },
   "dependencies": {
