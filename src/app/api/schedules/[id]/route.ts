@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { jsonError, withAuth } from '@/lib/api-handler';
-import { validateUserExerciseIds } from '@/lib/planner-server';
+import { getUserPlannerConfig, saveUserPlannerConfig, validateUserExerciseIds } from '@/lib/planner-server';
 import { getSupabaseAdmin } from '@/lib/supabase-server';
 
 export async function PATCH(
@@ -23,7 +23,16 @@ export async function PATCH(
     }
 
     const body = await req.json().catch(() => ({}));
-    const { scheduled_date, workout_day_id, title, category, status, notes, assigned_exercise_ids } = body || {};
+    const {
+      scheduled_date,
+      workout_day_id,
+      title,
+      category,
+      status,
+      notes,
+      assigned_exercise_ids,
+      apply_to_upcoming,
+    } = body || {};
 
     const nextStatus = ['planned', 'rest', 'missed', 'completed'].includes(status)
       ? status
@@ -64,13 +73,15 @@ export async function PATCH(
       }
     }
 
+    const finalDate =
+      typeof scheduled_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(scheduled_date)
+        ? scheduled_date
+        : existing.scheduled_date;
+
     const { data: updated, error } = await sb
       .from('workout_schedules')
       .update({
-        scheduled_date:
-          typeof scheduled_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(scheduled_date)
-            ? scheduled_date
-            : existing.scheduled_date,
+        scheduled_date: finalDate,
         workout_day_id: nextDayId,
         title: nextTitle,
         category: nextCat,
@@ -84,8 +95,70 @@ export async function PATCH(
       .single();
 
     if (error) throw error;
+
+    let propagatedCount = 0;
+    if (
+      apply_to_upcoming &&
+      nextStatus === 'planned' &&
+      Array.isArray(nextExerciseIds)
+    ) {
+      const targetTitleLower = nextTitle.trim().toLowerCase();
+      const { data: upcomingRows } = await sb
+        .from('workout_schedules')
+        .select('id, title')
+        .eq('user_id', userId)
+        .eq('status', 'planned')
+        .gte('scheduled_date', finalDate);
+
+      const matchingIds = (upcomingRows || [])
+        .filter(
+          (r: any) =>
+            r.id !== existing.id &&
+            typeof r.title === 'string' &&
+            r.title.trim().toLowerCase() === targetTitleLower
+        )
+        .map((r: any) => r.id);
+
+      if (matchingIds.length > 0) {
+        await sb
+          .from('workout_schedules')
+          .update({
+            workout_day_id: null,
+            category: nextCat,
+            assigned_exercise_ids_json: nextExerciseIds,
+          })
+          .in('id', matchingIds)
+          .eq('user_id', userId);
+        propagatedCount = matchingIds.length;
+      }
+
+      // Also sync matching slot in planner_config so future plan expansions remember these exercises
+      const cfg = await getUserPlannerConfig(sb, userId);
+      if (cfg.cycleSlots.length > 0) {
+        let cfgUpdated = false;
+        const nextSlots = cfg.cycleSlots.map((slot) => {
+          if (slot.title.trim().toLowerCase() === targetTitleLower) {
+            cfgUpdated = true;
+            return { ...slot, exerciseIds: nextExerciseIds as string[] };
+          }
+          if (
+            slot.alternateEnabled &&
+            slot.alternateTitle.trim().toLowerCase() === targetTitleLower
+          ) {
+            cfgUpdated = true;
+            return { ...slot, alternateExerciseIds: nextExerciseIds as string[] };
+          }
+          return slot;
+        });
+        if (cfgUpdated) {
+          await saveUserPlannerConfig(sb, userId, { ...cfg, cycleSlots: nextSlots });
+        }
+      }
+    }
+
     return NextResponse.json({
       ...updated,
+      propagatedCount,
       assigned_exercise_ids_json:
         typeof updated.assigned_exercise_ids_json === 'string'
           ? updated.assigned_exercise_ids_json

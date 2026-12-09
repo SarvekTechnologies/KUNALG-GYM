@@ -1,10 +1,11 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { withAuth } from '@/lib/api-handler';
-import { hydrateSession } from '@/lib/gym-repo';
+import { hydrateSession, reconcileCorruptedPersonalRecords } from '@/lib/gym-repo';
 import { getSupabaseAdmin } from '@/lib/supabase-server';
 
 export async function GET(req: NextRequest) {
   return withAuth(req, async (userId) => {
+    await reconcileCorruptedPersonalRecords(userId);
     const sb = getSupabaseAdmin();
 
     const [{ data: prRows, error: prErr }, { data: completedSessions, error: csErr }] = await Promise.all([

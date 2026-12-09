@@ -1,4 +1,5 @@
 import type { ComparisonMode, ExerciseSet, PreviousExerciseSession } from '../types';
+import { getBestWorkingSet, isValidPerformanceSet } from './performance';
 
 export interface OverloadComparison {
   status: 'no_history' | 'pending' | 'improved' | 'matched' | 'heavier_fewer_reps' | 'needs_improvement';
@@ -20,15 +21,15 @@ function summarizeBestOrMatching(
   currSets: ExerciseSet[],
   mode: ComparisonMode
 ) {
-  const validPrev = prevSets.filter((s) => (s.weight ?? 0) > 0 || (s.reps ?? 0) > 0);
-  const validCurr = currSets.filter((s) => (s.weight ?? 0) > 0 || (s.reps ?? 0) > 0);
+  const validPrev = prevSets.filter(isValidPerformanceSet);
+  const validCurr = currSets.filter(isValidPerformanceSet);
 
   if (validPrev.length === 0) {
     return null;
   }
 
   if (mode === 'matching_set') {
-    // Compare set-by-set from first entered set or top matching index
+    // Compare set-by-set from last valid entered set
     for (let i = validCurr.length - 1; i >= 0; i--) {
       const c = validCurr[i];
       const p = validPrev[i] || validPrev[validPrev.length - 1];
@@ -38,25 +39,8 @@ function summarizeBestOrMatching(
     }
   }
 
-  // Default: find top working set in previous vs top working set in current (or same-weight match)
-  const prevTop = validPrev.reduce((best, cur) => {
-    const bw = best.weight ?? 0;
-    const cw = cur.weight ?? 0;
-    if (cw > bw) return cur;
-    if (cw === bw && (cur.reps ?? 0) > (best.reps ?? 0)) return cur;
-    return best;
-  }, validPrev[0]);
-
-  const currTop =
-    validCurr.length > 0
-      ? validCurr.reduce((best, cur) => {
-          const bw = best.weight ?? 0;
-          const cw = cur.weight ?? 0;
-          if (cw > bw) return cur;
-          if (cw === bw && (cur.reps ?? 0) > (best.reps ?? 0)) return cur;
-          return best;
-        }, validCurr[0])
-      : null;
+  const prevTop = getBestWorkingSet(validPrev)!;
+  const currTop = validCurr.length > 0 ? getBestWorkingSet(validCurr) : null;
 
   // If user entered sets matching prevTop's exact weight, prioritize that direct comparison
   if (currTop && validCurr.some((s) => s.weight === prevTop.weight)) {
@@ -75,7 +59,7 @@ export function analyzeProgressiveOverload(
   mode: ComparisonMode = 'combined',
   minComparisonReps = 1
 ): OverloadComparison {
-  const validCurr = currentSets.filter((s) => (s.weight ?? 0) > 0 || (s.reps ?? 0) > 0);
+  const validCurr = currentSets.filter(isValidPerformanceSet);
 
   if (!previousSession || previousSession.sets.length === 0) {
     return {

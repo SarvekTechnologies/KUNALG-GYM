@@ -69,12 +69,17 @@ export const SmartNumberInput: React.FC<SmartNumberInputProps> = ({
 
     const parsed = allowDecimal ? parseFloat(raw) : parseInt(raw, 10);
     if (!Number.isNaN(parsed) && parsed >= 0) {
-      onChangeValue(parsed);
+      const clean = allowDecimal ? Math.round(parsed * 100) / 100 : Math.round(parsed);
+      onChangeValue(clean);
     }
   };
 
-  const handleFocus = () => {
+  const handleFocus = (e: React.FocusEvent<HTMLInputElement>) => {
     isFocusedRef.current = true;
+    // Select all on focus if currently "0" so quick overwrite works seamlessly
+    if (e.target.value === '0') {
+      e.target.select();
+    }
   };
 
   const handleBlur = () => {
@@ -95,6 +100,12 @@ export const SmartNumberInput: React.FC<SmartNumberInputProps> = ({
     }
   };
 
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') {
+      e.currentTarget.blur();
+    }
+  };
+
   return (
     <input
       type="text"
@@ -103,6 +114,7 @@ export const SmartNumberInput: React.FC<SmartNumberInputProps> = ({
       onChange={handleChange}
       onFocus={handleFocus}
       onBlur={handleBlur}
+      onKeyDown={handleKeyDown}
       placeholder={placeholder}
       aria-label={ariaLabel}
       className={className}

@@ -1,10 +1,11 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { withAuth } from '@/lib/api-handler';
-import { normalizeSet } from '@/lib/gym-repo';
+import { normalizeSet, reconcileCorruptedPersonalRecords } from '@/lib/gym-repo';
 import { getSupabaseAdmin } from '@/lib/supabase-server';
 
 export async function GET(req: NextRequest) {
   return withAuth(req, async (userId) => {
+    await reconcileCorruptedPersonalRecords(userId);
     const sb = getSupabaseAdmin();
     const sp = req.nextUrl.searchParams;
     const exerciseId = sp.get('exerciseId');

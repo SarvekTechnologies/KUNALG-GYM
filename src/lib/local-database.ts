@@ -126,6 +126,18 @@ const RELATIONS: Record<string, Record<string, Relation>> = {
       targetKey: 'id',
     },
   },
+  personal_records: {
+    exercises: {
+      table: 'exercises',
+      foreignKey: 'exercise_id',
+      targetKey: 'id',
+    },
+    workout_sessions: {
+      table: 'workout_sessions',
+      foreignKey: 'session_id',
+      targetKey: 'id',
+    },
+  },
 };
 
 const globalForDatabase = globalThis as typeof globalThis & {
@@ -736,9 +748,48 @@ class LocalQueryBuilder implements PromiseLike<QueryResult> {
     const deleteRow = database.prepare(
       'DELETE FROM local_rows WHERE table_name = ? AND row_id = ?',
     );
+    const deleteChildRows = (
+      childTable: string,
+      foreignField: string,
+      parentIds: Set<string>,
+    ) => {
+      if (parentIds.size === 0) return [];
+      const childRows = getRows(childTable, database, cache);
+      const removedIds = new Set<string>();
+      const remaining: Row[] = [];
+      for (const child of childRows) {
+        if (parentIds.has(String(child[foreignField] ?? ''))) {
+          deleteRow.run(childTable, rowKey(childTable, child));
+          if (typeof child.id === 'string') removedIds.add(child.id);
+        } else {
+          remaining.push(child);
+        }
+      }
+      cache.set(childTable, remaining);
+      return removedIds;
+    };
+
     const transaction = database.transaction(() => {
+      const deletedIds = new Set<string>();
       for (const row of matching) {
         deleteRow.run(this.table, rowKey(this.table, row));
+        if (typeof row.id === 'string') deletedIds.add(row.id);
+      }
+
+      if (this.table === 'workout_sessions' && deletedIds.size > 0) {
+        const deletedSeIds = deleteChildRows('session_exercises', 'session_id', deletedIds);
+        if (deletedSeIds instanceof Set) {
+          deleteChildRows('exercise_sets', 'session_exercise_id', deletedSeIds);
+        }
+      } else if (this.table === 'session_exercises' && deletedIds.size > 0) {
+        deleteChildRows('exercise_sets', 'session_exercise_id', deletedIds);
+      } else if (this.table === 'workout_splits' && deletedIds.size > 0) {
+        const deletedDayIds = deleteChildRows('workout_days', 'split_id', deletedIds);
+        if (deletedDayIds instanceof Set) {
+          deleteChildRows('workout_day_exercises', 'workout_day_id', deletedDayIds);
+        }
+      } else if (this.table === 'workout_days' && deletedIds.size > 0) {
+        deleteChildRows('workout_day_exercises', 'workout_day_id', deletedIds);
       }
     });
     transaction();

@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { jsonError, withAuth } from '@/lib/api-handler';
 import { hydrateSession, recalculatePersonalRecordForExercise, uid } from '@/lib/gym-repo';
+import { doesSetBeatRecord, getBestWorkingSet, isValidPerformanceSet } from '@/lib/performance';
 import { getSupabaseAdmin } from '@/lib/supabase-server';
 
 export async function POST(req: NextRequest, context: { params: Promise<{ id: string }> }) {
@@ -17,14 +18,15 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
 
     if (!sess) return jsonError('Active session not found', 404);
 
-    const { duration_seconds, notes, workout_day_name, session_date } = await req.json();
+    const { duration_seconds, notes, workout_day_name, session_date, exercisesSnapshot } =
+      await req.json().catch(() => ({}));
     const now = new Date().toISOString();
     const finalDate =
       typeof session_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(session_date)
         ? session_date
         : sess.session_date;
     const finalDuration =
-      typeof duration_seconds === 'number' && duration_seconds >= 0
+      typeof duration_seconds === 'number' && Number.isFinite(duration_seconds) && duration_seconds >= 0
         ? Math.round(duration_seconds)
         : sess.duration_seconds;
 
@@ -33,9 +35,56 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       .select('id, exercise_id, exercises!inner(name)')
       .eq('session_id', sess.id);
 
+    // Belt-and-suspenders flush: apply any latest client snapshot before finishing
+    if (Array.isArray(exercisesSnapshot)) {
+      const validSeMap = new Map<string, any>((sessionExercises || []).map((se: any) => [se.id, se]));
+      for (const snapEx of exercisesSnapshot) {
+        if (!snapEx || typeof snapEx.id !== 'string' || !validSeMap.has(snapEx.id)) continue;
+        if (typeof snapEx.notes === 'string') {
+          await sb
+            .from('session_exercises')
+            .update({ notes: snapEx.notes.slice(0, 500) })
+            .eq('id', snapEx.id);
+        }
+        if (Array.isArray(snapEx.sets)) {
+          const { data: existingSets } = await sb
+            .from('exercise_sets')
+            .select('id')
+            .eq('session_exercise_id', snapEx.id);
+          const validSetIds = new Set((existingSets || []).map((s: any) => s.id));
+          for (const snapSet of snapEx.sets) {
+            if (!snapSet || typeof snapSet.id !== 'string' || !validSetIds.has(snapSet.id)) continue;
+            const rawW = snapSet.weight;
+            const rawR = snapSet.reps;
+            const w =
+              rawW === null || rawW === undefined || rawW === ''
+                ? null
+                : Number.isFinite(Number(rawW)) && Number(rawW) >= 0 && Number(rawW) <= 2000
+                  ? Math.round(Number(rawW) * 100) / 100
+                  : null;
+            const r =
+              rawR === null || rawR === undefined || rawR === ''
+                ? null
+                : Number.isFinite(Number(rawR)) && Number(rawR) >= 0 && Number(rawR) <= 1000
+                  ? Math.round(Number(rawR))
+                  : null;
+            await sb
+              .from('exercise_sets')
+              .update({
+                weight: w,
+                reps: r,
+                completed: Boolean(snapSet.completed),
+              })
+              .eq('id', snapSet.id);
+          }
+        }
+      }
+    }
+
     const newPrs: Array<{ exerciseId: string; exerciseName: string; maxWeight: number; reps: number }> = [];
 
     for (const se of (sessionExercises || []) as any[]) {
+      // Remove totally empty unlogged sets
       await sb
         .from('exercise_sets')
         .delete()
@@ -61,34 +110,26 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
         .eq('exercise_id', se.exercise_id)
         .maybeSingle();
 
-      let exerciseBestSetWeight = -1;
-      let exerciseBestSetReps = 0;
+      const validSets = remainingSets.filter(isValidPerformanceSet);
+      const bestValidSet = getBestWorkingSet(validSets);
+      const winningPrSetId =
+        bestValidSet && doesSetBeatRecord(bestValidSet, prevPr) ? bestValidSet.id : null;
 
       for (let idx = 0; idx < remainingSets.length; idx++) {
         const s = remainingSets[idx];
-        const w = s.weight ?? 0;
-        const r = s.reps ?? 0;
-        const isPrSet = !prevPr
-          ? w > 0 || r > 0
-          : w > prevPr.max_weight || (w === prevPr.max_weight && r > prevPr.reps_at_max_weight);
-
+        const isPrSet = winningPrSetId !== null && s.id === winningPrSetId;
         await sb
           .from('exercise_sets')
           .update({ set_number: idx + 1, completed: true, is_pr: isPrSet })
           .eq('id', s.id);
-
-        if (isPrSet && (w > exerciseBestSetWeight || (w === exerciseBestSetWeight && r > exerciseBestSetReps))) {
-          exerciseBestSetWeight = w;
-          exerciseBestSetReps = r;
-        }
       }
 
-      if (exerciseBestSetWeight >= 0) {
+      if (winningPrSetId && bestValidSet) {
         newPrs.push({
           exerciseId: se.exercise_id,
           exerciseName: se.exercises.name,
-          maxWeight: exerciseBestSetWeight,
-          reps: exerciseBestSetReps,
+          maxWeight: Number(bestValidSet.weight ?? 0),
+          reps: Math.round(Number(bestValidSet.reps ?? 0)),
         });
       }
     }

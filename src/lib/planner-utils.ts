@@ -194,3 +194,51 @@ export function getSlotOccurrencePreview(
     };
   });
 }
+
+const FOCUS_MUSCLE_MAP: Array<{ match: RegExp; muscles: string[] }> = [
+  { match: /chest.*tricep|push/i, muscles: ['Chest', 'Shoulders', 'Arms'] },
+  { match: /back.*bicep|pull/i, muscles: ['Back', 'Arms', 'Shoulders'] },
+  { match: /leg|lower|squat/i, muscles: ['Legs', 'Core'] },
+  { match: /shoulder|delt/i, muscles: ['Shoulders', 'Core'] },
+  { match: /arm|bicep|tricep/i, muscles: ['Arms'] },
+  { match: /chest/i, muscles: ['Chest'] },
+  { match: /back/i, muscles: ['Back'] },
+  { match: /upper/i, muscles: ['Chest', 'Back', 'Shoulders', 'Arms'] },
+  { match: /full\s*body/i, muscles: ['Legs', 'Chest', 'Back', 'Shoulders'] },
+];
+
+export function suggestExercisesForFocus(
+  title: string,
+  category: string,
+  allDays: Array<{ name: string; category: string; exercises: Array<{ exercise_id: string }> }>,
+  exercises: Array<{ id: string; name: string; muscle_group: string }>
+): { workoutDayId?: string | null; exerciseIds: string[] } {
+  const t = title.trim().toLowerCase();
+  const c = category.trim().toLowerCase();
+
+  // 1. Exact or prefix match against existing workout day templates that have exercises
+  const matchingDay = allDays.find((d) => {
+    if (d.exercises.length === 0) return false;
+    const dn = d.name.trim().toLowerCase();
+    const dc = d.category.trim().toLowerCase();
+    return dn === t || (t && dn.includes(t)) || (c && dc === c);
+  });
+  if (matchingDay) {
+    return {
+      exerciseIds: matchingDay.exercises.map((e) => e.exercise_id),
+    };
+  }
+
+  // 2. Fallback: select exercises matching target muscle groups
+  const combined = `${title} ${category}`;
+  const rule = FOCUS_MUSCLE_MAP.find((r) => r.match.test(combined));
+  if (rule) {
+    const picked = exercises
+      .filter((ex) => rule.muscles.includes(ex.muscle_group))
+      .slice(0, 4)
+      .map((ex) => ex.id);
+    if (picked.length > 0) return { exerciseIds: picked };
+  }
+
+  return { exerciseIds: [] };
+}

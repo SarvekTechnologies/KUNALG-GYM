@@ -50,6 +50,8 @@ export async function POST(req: NextRequest) {
       if (sched) {
         dayName = sched.title;
         dayCategory = sched.category;
+
+        let templateExercises: Array<{ exercise_id: string; target_sets: number }> = [];
         if (sched.workout_day_id) {
           const { data: day } = await sb
             .from('workout_days')
@@ -64,14 +66,20 @@ export async function POST(req: NextRequest) {
               .select('exercise_id, target_sets')
               .eq('workout_day_id', day.id)
               .order('sort_order', { ascending: true });
-            initialExercises = (dayEx || []) as any[];
+            templateExercises = (dayEx || []) as any[];
           }
         }
+
         const extraIds = parseAssignedExerciseIds(sched.assigned_exercise_ids_json);
-        for (const eid of extraIds) {
-          if (!initialExercises.some((ie) => ie.exercise_id === eid)) {
-            initialExercises.push({ exercise_id: eid, target_sets: 3 });
-          }
+        if (extraIds.length > 0) {
+          // Use exact Planner exercises in Planner order, preserving template target_sets when available
+          const targetSetsMap = new Map(templateExercises.map((t) => [t.exercise_id, t.target_sets]));
+          initialExercises = extraIds.map((eid) => ({
+            exercise_id: eid,
+            target_sets: targetSetsMap.get(eid) || 3,
+          }));
+        } else {
+          initialExercises = templateExercises;
         }
       }
     } else if (typeof workoutDayId === 'string' && workoutDayId) {

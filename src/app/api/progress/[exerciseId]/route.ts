@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { jsonError, withAuth } from '@/lib/api-handler';
-import { normalizeSet } from '@/lib/gym-repo';
+import { normalizeSet, reconcileCorruptedPersonalRecords } from '@/lib/gym-repo';
+import { estimateOneRepMax } from '@/lib/performance';
 import { getSupabaseAdmin } from '@/lib/supabase-server';
 
 export async function GET(
@@ -21,6 +22,8 @@ export async function GET(
     if (!exercise) {
       return jsonError('Exercise not found', 404);
     }
+
+    await reconcileCorruptedPersonalRecords(userId);
 
     const { data: seRows, error: seErr } = await sb
       .from('session_exercises')
@@ -75,12 +78,14 @@ export async function GET(
       for (const st of sets) {
         const w = st.weight ?? 0;
         const r = st.reps ?? 0;
-        if (w > maxWeight) maxWeight = w;
-        if (r > maxReps) maxReps = r;
-        totalReps += r;
-        totalVolume += w * r;
-        const est = r > 0 ? w * (1 + r / 30) : w;
-        if (est > best1RM) best1RM = est;
+        if (r > 0) {
+          if (w > maxWeight) maxWeight = w;
+          if (r > maxReps) maxReps = r;
+          totalReps += r;
+          totalVolume += w * r;
+          const est = estimateOneRepMax(w, r);
+          if (est > best1RM) best1RM = est;
+        }
       }
 
       return {

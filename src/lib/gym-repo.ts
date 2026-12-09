@@ -1,5 +1,11 @@
 import crypto from 'node:crypto';
 import type { DashboardWidgets, PlannerConfig, PlannerRotationSlot } from '@/types';
+import {
+  doesSetBeatRecord,
+  estimateOneRepMax,
+  getBestWorkingSet,
+  isValidPerformanceSet,
+} from './performance';
 import { getSupabaseAdmin } from './supabase-server';
 
 export const DEFAULT_DASHBOARD_WIDGETS: DashboardWidgets = {
@@ -383,65 +389,113 @@ export async function getLatestCompletedExercisePerformance(userId: string, exer
 
 export async function recalculatePersonalRecordForExercise(userId: string, exerciseId: string) {
   const sb = getSupabaseAdmin();
-  const { data: rows, error } = await sb
-    .from('exercise_sets')
+  const { data: seRows, error } = await sb
+    .from('session_exercises')
     .select(
       `
-      weight,
-      reps,
-      session_exercises!inner (
-        exercise_id,
-        workout_sessions!inner (
-          id,
-          user_id,
-          status,
-          session_date,
-          completed_at
-        )
+      id,
+      exercise_id,
+      workout_sessions!inner (
+        id,
+        user_id,
+        status,
+        session_date,
+        completed_at,
+        started_at
       )
     `
     )
-    .eq('session_exercises.exercise_id', exerciseId)
-    .eq('session_exercises.workout_sessions.user_id', userId)
-    .eq('session_exercises.workout_sessions.status', 'completed');
+    .eq('exercise_id', exerciseId)
+    .eq('workout_sessions.user_id', userId)
+    .eq('workout_sessions.status', 'completed');
 
   if (error) throw error;
 
-  const valid = (rows || []).filter((r: any) => r.weight !== null || r.reps !== null) as any[];
-  if (valid.length === 0) {
+  if (!seRows || seRows.length === 0) {
     await sb.from('personal_records').delete().eq('user_id', userId).eq('exercise_id', exerciseId);
     return null;
   }
 
-  const getWs = (row: any) => {
-    const se = Array.isArray(row.session_exercises) ? row.session_exercises[0] : row.session_exercises;
-    return Array.isArray(se?.workout_sessions) ? se.workout_sessions[0] : se?.workout_sessions;
-  };
+  const getWs = (row: any) =>
+    Array.isArray(row.workout_sessions) ? row.workout_sessions[0] : row.workout_sessions;
 
-  let maxWeight = -1;
-  let repsAtMaxWeight = 0;
+  // Sort chronologically oldest -> newest so PR milestones progress naturally
+  const sortedSes = [...seRows].sort((a: any, b: any) => {
+    const wa = getWs(a);
+    const wb = getWs(b);
+    if (wa.session_date !== wb.session_date) return String(wa.session_date).localeCompare(String(wb.session_date));
+    return String(wa.completed_at || wa.started_at || '').localeCompare(
+      String(wb.completed_at || wb.started_at || '')
+    );
+  });
+
+  const seIds = sortedSes.map((se: any) => se.id);
+  const { data: allSets, error: setsErr } = await sb
+    .from('exercise_sets')
+    .select('id, session_exercise_id, set_number, weight, reps, is_pr')
+    .in('session_exercise_id', seIds)
+    .order('set_number', { ascending: true });
+
+  if (setsErr) throw setsErr;
+
+  const setsBySe = new Map<string, any[]>();
+  for (const st of allSets || []) {
+    const list = setsBySe.get(st.session_exercise_id) || [];
+    list.push(st);
+    setsBySe.set(st.session_exercise_id, list);
+  }
+
+  let runningBest: { max_weight: number; reps_at_max_weight: number } | null = null;
   let maxReps = 0;
   let best1RM = 0;
-  const firstWs = getWs(valid[0]);
-  let achievedAt = firstWs?.completed_at || firstWs?.session_date || new Date().toISOString();
-  let bestSessionId = firstWs?.id || null;
+  let achievedAt = new Date().toISOString();
+  let bestSessionId: string | null = null;
+  const setFlagUpdates: Array<{ id: string; is_pr: boolean }> = [];
 
-  for (const r of valid) {
-    const w = r.weight ?? 0;
-    const rep = r.reps ?? 0;
-    const ws = getWs(r);
-    if (w > maxWeight || (w === maxWeight && rep > repsAtMaxWeight)) {
-      maxWeight = w;
-      repsAtMaxWeight = rep;
+  for (const se of sortedSes as any[]) {
+    const ws = getWs(se);
+    const sessionSets = setsBySe.get(se.id) || [];
+    const validSets = sessionSets.filter(isValidPerformanceSet);
+    const sessionBest = getBestWorkingSet(validSets);
+
+    let winningPrSetId: string | null = null;
+    if (sessionBest && doesSetBeatRecord(sessionBest, runningBest)) {
+      winningPrSetId = sessionBest.id;
+      runningBest = {
+        max_weight: Number(sessionBest.weight ?? 0),
+        reps_at_max_weight: Math.round(Number(sessionBest.reps ?? 0)),
+      };
       achievedAt = ws?.completed_at || ws?.session_date || achievedAt;
       bestSessionId = ws?.id || bestSessionId;
     }
-    if (rep > maxReps) maxReps = rep;
-    const est1RM = rep > 0 ? Math.round(w * (1 + rep / 30) * 10) / 10 : w;
-    if (est1RM > best1RM) best1RM = est1RM;
+
+    for (const st of sessionSets) {
+      const shouldBePr = winningPrSetId !== null && st.id === winningPrSetId;
+      if (Boolean(st.is_pr) !== shouldBePr) {
+        setFlagUpdates.push({ id: st.id, is_pr: shouldBePr });
+      }
+      if (isValidPerformanceSet(st)) {
+        const w = Number(st.weight ?? 0);
+        const rep = Math.round(Number(st.reps ?? 0));
+        if (rep > maxReps) maxReps = rep;
+        const est1RM = estimateOneRepMax(w, rep);
+        if (est1RM > best1RM) best1RM = est1RM;
+      }
+    }
   }
 
-  if (maxWeight < 0) maxWeight = 0;
+  if (setFlagUpdates.length > 0) {
+    await Promise.all(
+      setFlagUpdates.map((upd) =>
+        sb.from('exercise_sets').update({ is_pr: upd.is_pr }).eq('id', upd.id)
+      )
+    );
+  }
+
+  if (!runningBest) {
+    await sb.from('personal_records').delete().eq('user_id', userId).eq('exercise_id', exerciseId);
+    return null;
+  }
 
   const { data: saved, error: upErr } = await sb
     .from('personal_records')
@@ -451,8 +505,8 @@ export async function recalculatePersonalRecordForExercise(userId: string, exerc
         user_id: userId,
         exercise_id: exerciseId,
         session_id: bestSessionId,
-        max_weight: maxWeight,
-        reps_at_max_weight: repsAtMaxWeight,
+        max_weight: runningBest.max_weight,
+        reps_at_max_weight: runningBest.reps_at_max_weight,
         max_reps: maxReps,
         estimated_1rm: best1RM,
         achieved_at: achievedAt,
@@ -464,6 +518,61 @@ export async function recalculatePersonalRecordForExercise(userId: string, exerc
 
   if (upErr) throw upErr;
   return saved;
+}
+
+/**
+ * Self-heals historical PR flags & personal_records if legacy data contains
+ * 0-rep PRs or multiple PR flags inside a single session exercise.
+ */
+export async function reconcileCorruptedPersonalRecords(userId: string): Promise<void> {
+  const sb = getSupabaseAdmin();
+  const [{ data: seRows }, { data: prRows }] = await Promise.all([
+    sb
+      .from('session_exercises')
+      .select('id, exercise_id, workout_sessions!inner(user_id, status)')
+      .eq('workout_sessions.user_id', userId)
+      .eq('workout_sessions.status', 'completed'),
+    sb.from('personal_records').select('exercise_id, reps_at_max_weight').eq('user_id', userId),
+  ]);
+
+  const affectedExerciseIds = new Set<string>();
+  for (const pr of prRows || []) {
+    if ((pr.reps_at_max_weight ?? 0) <= 0) {
+      affectedExerciseIds.add(pr.exercise_id);
+    }
+  }
+
+  const seIds = (seRows || []).map((se: any) => se.id);
+  if (seIds.length > 0) {
+    const seToEx = new Map<string, string>((seRows || []).map((se: any) => [se.id, se.exercise_id]));
+    const { data: prSets } = await sb
+      .from('exercise_sets')
+      .select('session_exercise_id, reps, is_pr')
+      .in('session_exercise_id', seIds);
+
+    const prCountBySe = new Map<string, number>();
+    for (const st of prSets || []) {
+      if (!st.is_pr) continue;
+      const exId = seToEx.get(st.session_exercise_id);
+      if (!exId) continue;
+      if ((st.reps ?? 0) <= 0) {
+        affectedExerciseIds.add(exId);
+      }
+      const nextCount = (prCountBySe.get(st.session_exercise_id) || 0) + 1;
+      prCountBySe.set(st.session_exercise_id, nextCount);
+      if (nextCount > 1) {
+        affectedExerciseIds.add(exId);
+      }
+    }
+  }
+
+  if (affectedExerciseIds.size > 0) {
+    await Promise.all(
+      Array.from(affectedExerciseIds).map((exId) =>
+        recalculatePersonalRecordForExercise(userId, exId)
+      )
+    );
+  }
 }
 
 export async function hydrateSession(userId: string, sessionRow: any) {

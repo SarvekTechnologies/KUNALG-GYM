@@ -2,7 +2,6 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  AlertTriangle,
   ArrowLeft,
   Calendar,
   CalendarCog,
@@ -25,6 +24,7 @@ import {
   getSlotOccurrencePreview,
   getWeekdayIndex,
   parseAssignedExerciseIds,
+  suggestExercisesForFocus,
   WEEKDAY_OPTIONS,
 } from '../lib/planner-utils';
 import type {
@@ -42,6 +42,7 @@ interface WorkoutPlannerProps {
   exercises: Exercise[];
   settings: UserSettings;
   todayDate: string;
+  initialEditDate?: string | null;
   onStartScheduledWorkout: (schedule: ScheduleItem) => void;
   onRefresh: () => Promise<void>;
   onSettingsUpdated: (s: UserSettings) => void;
@@ -69,22 +70,21 @@ const FOCUS_PRESETS = [
   { title: 'Lower Body', category: 'Lower' },
 ];
 
-function getMondayOfWeek(dateStr: string): string {
-  const d = new Date(`${dateStr}T12:00:00Z`);
-  const day = d.getUTCDay();
-  const diff = day === 0 ? -6 : 1 - day;
-  d.setUTCDate(d.getUTCDate() + diff);
-  return d.toISOString().slice(0, 10);
-}
-
-function createDefaultSlot(index: number, allDays: WorkoutDay[]): PlannerRotationSlot {
+function createDefaultSlot(
+  index: number,
+  allDays: WorkoutDay[],
+  exercises: Exercise[]
+): PlannerRotationSlot {
   const preset = FOCUS_PRESETS[index % FOCUS_PRESETS.length];
-  const fallbackDay = allDays[index];
+  const matchedDay = allDays[index];
+  const title = matchedDay?.name || preset?.title || `Workout Day ${index + 1}`;
+  const category = matchedDay?.category || preset?.category || 'Strength';
+  const suggested = suggestExercisesForFocus(title, category, allDays, exercises);
   return {
-    title: preset?.title || fallbackDay?.name || `Workout Day ${index + 1}`,
-    category: preset?.category || fallbackDay?.category || 'Strength',
-    workoutDayId: null,
-    exerciseIds: [],
+    title,
+    category,
+    workoutDayId: matchedDay?.id || null,
+    exerciseIds: suggested.exerciseIds,
     alternateEnabled: false,
     alternateTitle: '',
     alternateExerciseIds: [],
@@ -101,6 +101,7 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({
   exercises,
   settings,
   todayDate,
+  initialEditDate,
   onStartScheduledWorkout,
   onRefresh,
   onSettingsUpdated,
@@ -135,6 +136,8 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({
   const [planMoveDate, setPlanMoveDate] = useState('');
   const [planExerciseIds, setPlanExerciseIds] = useState<string[]>([]);
   const [planNotes, setPlanNotes] = useState('');
+  const [applyToUpcoming, setApplyToUpcoming] = useState(false);
+  const [initialDateHandled, setInitialDateHandled] = useState(false);
 
   // Custom Split Plan Builder Modal
   const [showPlanBuilder, setShowPlanBuilder] = useState(false);
@@ -149,8 +152,8 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({
   const loadSchedules = async () => {
     setLoading(true);
     try {
-      const data = await api.get<ScheduleItem[]>('/schedules');
-      setSchedules(data);
+      const data = await api.get<ScheduleItem[]>(`/schedules?startDate=${todayDate}`);
+      setSchedules(data.filter((s) => s.scheduled_date >= todayDate));
     } catch (err: any) {
       onNotify(err.message || 'Could not load workout planner', 'error');
     } finally {
@@ -162,12 +165,35 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({
     loadSchedules();
   }, []);
 
+  useEffect(() => {
+    if (!loading && initialEditDate && !initialDateHandled) {
+      setInitialDateHandled(true);
+      openCreateForDate(initialEditDate);
+    }
+  }, [loading, initialEditDate, initialDateHandled]);
+
   const syncAll = async () => {
     await Promise.all([loadSchedules(), onRefresh()]);
   };
 
   // --- Single Day Modal Helpers ---
-  const openCreateForDate = (date: string) => {
+  const openCreateForDate = (rawDate: string) => {
+    const date = rawDate < todayDate ? todayDate : rawDate;
+    // If the date already has an uncompleted planned/rest item, edit it directly to avoid shadow duplicates
+    const existingEditable = schedules.find(
+      (s) => s.scheduled_date === date && (s.status === 'planned' || s.status === 'rest')
+    );
+    if (existingEditable) {
+      openEditSchedule(existingEditable);
+      return;
+    }
+    const existingMissed = schedules.find(
+      (s) => s.scheduled_date === date && s.status === 'missed'
+    );
+    if (existingMissed) {
+      openEditSchedule(existingMissed);
+      return;
+    }
     const isFixedRest = fixedRestWeekdays.includes(getWeekdayIndex(date));
     setEditingSchedule(null);
     setModalDate(date);
@@ -176,8 +202,11 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({
     setPlanDayId('');
     setPlanTitle(isFixedRest ? 'Rest & Recovery' : 'Chest & Triceps');
     setPlanCategory(isFixedRest ? 'Rest' : 'Chest');
-    setPlanExerciseIds([]);
+    setPlanExerciseIds(
+      isFixedRest ? [] : suggestExercisesForFocus('Chest & Triceps', 'Chest', allDays, exercises).exerciseIds
+    );
     setPlanNotes('');
+    setApplyToUpcoming(false);
   };
 
   const openEditSchedule = (item: ScheduleItem) => {
@@ -193,6 +222,17 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({
       explicitIds.length > 0 ? explicitIds : item.assignedExercises.map((e) => e.id);
     setPlanExerciseIds(item.status === 'rest' ? [] : resolvedIds);
     setPlanNotes(cleanDisplayNotes(item.notes || ''));
+    // Default "apply to upcoming" to true if upcoming same-named planned days currently have 0 exercises
+    const itemTitleLower = item.title.trim().toLowerCase();
+    const hasEmptyUpcoming = schedules.some(
+      (other) =>
+        other.id !== item.id &&
+        other.status === 'planned' &&
+        other.scheduled_date >= item.scheduled_date &&
+        other.title.trim().toLowerCase() === itemTitleLower &&
+        other.assignedExercises.length === 0
+    );
+    setApplyToUpcoming(hasEmptyUpcoming);
   };
 
   const handleLoadTemplateForSingleDay = (dayId: string) => {
@@ -207,21 +247,30 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({
 
   const handleSaveSinglePlan = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!planMoveDate || busyAction) return;
+    const safeMoveDate = !planMoveDate || planMoveDate < todayDate ? todayDate : planMoveDate;
+    if (busyAction) return;
     setBusyAction(true);
     try {
       const payload = {
-        scheduled_date: planMoveDate,
+        scheduled_date: safeMoveDate,
         workout_day_id: planStatus === 'rest' ? null : null,
         title: planStatus === 'rest' ? 'Rest & Recovery' : planTitle.trim() || 'Planned Workout',
         category: planStatus === 'rest' ? 'Rest' : planCategory.trim() || 'Strength',
         status: planStatus,
         assigned_exercise_ids: planStatus === 'rest' ? [] : planExerciseIds,
         notes: planNotes,
+        apply_to_upcoming: planStatus === 'planned' ? applyToUpcoming : false,
       };
       if (editingSchedule) {
-        await api.patch(`/schedules/${editingSchedule.id}`, payload);
-        onNotify('Updated workout plan for this day only');
+        const res = await api.patch<{ propagatedCount?: number }>(
+          `/schedules/${editingSchedule.id}`,
+          payload
+        );
+        onNotify(
+          res.propagatedCount && res.propagatedCount > 0
+            ? `Updated "${payload.title}" & synced ${res.propagatedCount} upcoming ${payload.title} day(s)`
+            : 'Updated workout plan'
+        );
       } else {
         await api.post('/schedules', payload);
         onNotify(
@@ -314,18 +363,24 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({
 
     if (plannerConfig.cycleSlots && plannerConfig.cycleSlots.length > 0) {
       setBuilderSlots(
-        plannerConfig.cycleSlots.map((slot) => ({
-          ...slot,
-          exerciseIds: [...slot.exerciseIds],
-          alternateExerciseIds: [...slot.alternateExerciseIds],
-        }))
+        plannerConfig.cycleSlots.map((slot) => {
+          const suggested =
+            slot.exerciseIds.length === 0
+              ? suggestExercisesForFocus(slot.title, slot.category, allDays, exercises).exerciseIds
+              : slot.exerciseIds;
+          return {
+            ...slot,
+            exerciseIds: [...suggested],
+            alternateExerciseIds: [...slot.alternateExerciseIds],
+          };
+        })
       );
     } else {
       setBuilderSlots([
-        createDefaultSlot(0, allDays),
-        createDefaultSlot(1, allDays),
-        createDefaultSlot(2, allDays),
-        createDefaultSlot(3, allDays),
+        createDefaultSlot(0, allDays, exercises),
+        createDefaultSlot(1, allDays, exercises),
+        createDefaultSlot(2, allDays, exercises),
+        createDefaultSlot(3, allDays, exercises),
       ]);
     }
 
@@ -358,7 +413,7 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({
       if (curr.length === clamped) return curr;
       if (curr.length > clamped) return curr.slice(0, clamped);
       const added = Array.from({ length: clamped - curr.length }, (_, idx) =>
-        createDefaultSlot(curr.length + idx, allDays)
+        createDefaultSlot(curr.length + idx, allDays, exercises)
       );
       return [...curr, ...added];
     });
@@ -493,32 +548,32 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({
     }
   };
 
-  // Build visible dates
+  // Build visible dates (strictly from todayDate forward — never prior dates)
   const visibleDates = useMemo(() => {
     if (viewMode === 'weekly') {
-      const mon = getMondayOfWeek(weekAnchor);
-      return Array.from({ length: 7 }, (_, i) => addIsoDays(mon, i));
+      const effectiveStart = weekAnchor < todayDate ? todayDate : weekAnchor;
+      return Array.from({ length: 7 }, (_, i) => addIsoDays(effectiveStart, i));
     }
     if (viewMode === 'monthly') {
-      const [y, m] = monthAnchor.split('-').map(Number);
+      const minMonth = todayDate.slice(0, 7);
+      const effectiveMonth = monthAnchor < minMonth ? minMonth : monthAnchor;
+      const [y, m] = effectiveMonth.split('-').map(Number);
       const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
       return Array.from({ length: daysInMonth }, (_, i) => {
-        return `${monthAnchor}-${String(i + 1).padStart(2, '0')}`;
-      });
+        return `${effectiveMonth}-${String(i + 1).padStart(2, '0')}`;
+      }).filter((d) => d >= todayDate);
     }
-    const start = new Date(`${customStart}T12:00:00Z`);
-    const end = new Date(`${customEnd}T12:00:00Z`);
+    const clampedStart = customStart < todayDate ? todayDate : customStart;
+    const clampedEnd = customEnd < clampedStart ? clampedStart : customEnd;
+    const start = new Date(`${clampedStart}T12:00:00Z`);
+    const end = new Date(`${clampedEnd}T12:00:00Z`);
     const list: string[] = [];
     for (let d = new Date(start); d <= end && list.length < 367; d.setUTCDate(d.getUTCDate() + 1)) {
-      list.push(d.toISOString().slice(0, 10));
+      const iso = d.toISOString().slice(0, 10);
+      if (iso >= todayDate) list.push(iso);
     }
     return list;
-  }, [viewMode, weekAnchor, monthAnchor, customStart, customEnd]);
-
-  const unshiftedMissedItems = useMemo(
-    () => schedules.filter((s) => s.status === 'planned' && s.scheduled_date < todayDate),
-    [schedules, todayDate]
-  );
+  }, [viewMode, weekAnchor, monthAnchor, customStart, customEnd, todayDate]);
 
   const statusTextClass = (item: ScheduleItem) => {
     if (item.computedStatus === 'completed') return 'text-lime-700 dark:text-lime-400';
@@ -569,7 +624,7 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({
           <div className="flex items-center gap-1 p-1 bg-[#E9ECEF] dark:bg-[#171A1F] border border-[#E2E5E9] dark:border-[#2A2F38] rounded-xl">
             {(
               [
-                ['weekly', 'Weekly (Mon–Sun)'],
+                ['weekly', 'Weekly (7 Days)'],
                 ['monthly', 'Monthly'],
                 ['custom', 'Custom Range'],
               ] as const
@@ -618,45 +673,17 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({
         </button>
       </div>
 
-      {/* Past Missed Day Alert Banner */}
-      {unshiftedMissedItems.length > 0 && (
-        <div className="bg-orange-500/10 border border-orange-500/40 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-start gap-3">
-            <AlertTriangle className="w-5 h-5 text-orange-500 shrink-0 mt-0.5" />
-            <div>
-              <div className="text-sm font-bold text-[#111315] dark:text-white">
-                Uncompleted Workout on {unshiftedMissedItems[0].scheduled_date}:{' '}
-                {unshiftedMissedItems[0].title}
-              </div>
-              <div className="text-xs text-[#5C6470] dark:text-[#D1D5DB]">
-                If you were absent on that day, shift this workout and all upcoming days forward by 1 training day (skipping fixed rest days: {fixedRestLabel}).
-              </div>
-            </div>
-          </div>
-          <button
-            type="button"
-            disabled={busyAction}
-            onClick={() =>
-              handleMarkAbsentAndShift(
-                unshiftedMissedItems[0].scheduled_date,
-                unshiftedMissedItems[0].id
-              )
-            }
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-400 text-[#0F1114] text-xs font-bold min-h-[40px] cursor-pointer"
-          >
-            <SkipForward className="w-3.5 h-3.5" />
-            <span>Mark Absent &amp; Shift +1 Day</span>
-          </button>
-        </div>
-      )}
-
       {/* Period Navigator */}
       <div className="bg-white dark:bg-[#171A1F] border border-[#E2E5E9] dark:border-[#2A2F38] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
         {viewMode === 'weekly' && (
           <>
             <button
-              onClick={() => setWeekAnchor(addIsoDays(weekAnchor, -7))}
-              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#F8F9FA] dark:bg-[#111317] text-xs font-medium min-h-[40px] cursor-pointer"
+              disabled={weekAnchor <= todayDate}
+              onClick={() => {
+                const prev = addIsoDays(weekAnchor, -7);
+                setWeekAnchor(prev < todayDate ? todayDate : prev);
+              }}
+              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#F8F9FA] dark:bg-[#111317] text-xs font-medium min-h-[40px] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <ChevronLeft className="w-4 h-4" /> Previous Week
             </button>
@@ -674,7 +701,7 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({
               )}
             </div>
             <button
-              onClick={() => setWeekAnchor(addIsoDays(weekAnchor, 7))}
+              onClick={() => setWeekAnchor(addIsoDays(weekAnchor < todayDate ? todayDate : weekAnchor, 7))}
               className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#F8F9FA] dark:bg-[#111317] text-xs font-medium min-h-[40px] cursor-pointer"
             >
               Next Week <ChevronRight className="w-4 h-4" />
@@ -690,8 +717,12 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({
             </span>
             <input
               type="month"
-              value={monthAnchor}
-              onChange={(e) => setMonthAnchor(e.target.value)}
+              value={monthAnchor < todayDate.slice(0, 7) ? todayDate.slice(0, 7) : monthAnchor}
+              min={todayDate.slice(0, 7)}
+              onChange={(e) => {
+                const minMonth = todayDate.slice(0, 7);
+                setMonthAnchor(e.target.value < minMonth ? minMonth : e.target.value);
+              }}
               className="px-3 py-2 rounded-xl bg-[#F8F9FA] dark:bg-[#111317] border border-[#E2E5E9] dark:border-[#2A2F38] text-xs min-h-[40px]"
             />
           </div>
@@ -702,15 +733,24 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({
             <span className="text-xs font-medium text-[#5C6470] dark:text-[#9CA3AF]">Date Range:</span>
             <input
               type="date"
-              value={customStart}
-              onChange={(e) => setCustomStart(e.target.value)}
+              value={customStart < todayDate ? todayDate : customStart}
+              min={todayDate}
+              onChange={(e) => {
+                const nextStart = !e.target.value || e.target.value < todayDate ? todayDate : e.target.value;
+                setCustomStart(nextStart);
+                if (customEnd < nextStart) setCustomEnd(nextStart);
+              }}
               className="px-3 py-2 rounded-xl bg-[#F8F9FA] dark:bg-[#111317] border border-[#E2E5E9] dark:border-[#2A2F38] text-xs min-h-[40px]"
             />
             <span className="text-xs">to</span>
             <input
               type="date"
-              value={customEnd}
-              onChange={(e) => setCustomEnd(e.target.value)}
+              value={customEnd < (customStart < todayDate ? todayDate : customStart) ? (customStart < todayDate ? todayDate : customStart) : customEnd}
+              min={customStart < todayDate ? todayDate : customStart}
+              onChange={(e) => {
+                const minAllowed = customStart < todayDate ? todayDate : customStart;
+                setCustomEnd(e.target.value < minAllowed ? minAllowed : e.target.value);
+              }}
               className="px-3 py-2 rounded-xl bg-[#F8F9FA] dark:bg-[#111317] border border-[#E2E5E9] dark:border-[#2A2F38] text-xs min-h-[40px]"
             />
           </div>
@@ -858,7 +898,7 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({
                   className="mt-3 w-full inline-flex items-center justify-center gap-1 py-2 rounded-xl border border-dashed border-[#D1D5DB] dark:border-[#2E3440] text-xs font-medium text-[#5C6470] dark:text-[#9CA3AF] hover:border-lime-400 hover:text-lime-600 dark:hover:text-lime-400 min-h-[36px] cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span>{dayItems.length > 0 ? 'Add' : 'Plan'}</span>
+                  <span>{dayItems.some((i) => i.status === 'planned' || i.status === 'rest') ? 'Edit Plan' : 'Plan'}</span>
                 </button>
               </div>
             );
@@ -932,20 +972,21 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({
                       <button
                         type="button"
                         onClick={() => {
-                          const mon = getMondayOfWeek(todayDate);
-                          setBuilderStartDate(mon);
-                          if (builderEndDate < mon) setBuilderEndDate(addIsoDays(mon, 89));
+                          setBuilderStartDate(todayDate);
+                          if (builderEndDate < todayDate) setBuilderEndDate(addIsoDays(todayDate, 89));
                         }}
                         className="text-[11px] font-semibold text-lime-700 dark:text-lime-400 hover:underline cursor-pointer"
                       >
-                        Use This Monday
+                        Use Today
                       </button>
                     </div>
                     <input
                       type="date"
-                      value={builderStartDate}
+                      value={builderStartDate < todayDate ? todayDate : builderStartDate}
+                      min={todayDate}
                       onChange={(e) => {
-                        const d = e.target.value;
+                        const raw = e.target.value;
+                        const d = !raw || raw < todayDate ? todayDate : raw;
                         setBuilderStartDate(d);
                         if (builderEndDate < d) setBuilderEndDate(addIsoDays(d, 89));
                       }}
@@ -1180,9 +1221,17 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({
                               <button
                                 key={p.title}
                                 type="button"
-                                onClick={() =>
-                                  updateSlot(index, { title: p.title, category: p.category })
-                                }
+                                onClick={() => {
+                                  const suggested =
+                                    slot.exerciseIds.length === 0
+                                      ? suggestExercisesForFocus(p.title, p.category, allDays, exercises).exerciseIds
+                                      : slot.exerciseIds;
+                                  updateSlot(index, {
+                                    title: p.title,
+                                    category: p.category,
+                                    exerciseIds: suggested,
+                                  });
+                                }}
                                 className={`px-2 py-0.5 rounded-md text-[10px] font-semibold cursor-pointer ${
                                   slot.title.toLowerCase() === p.title.toLowerCase()
                                     ? 'bg-lime-400 text-[#0F1114]'
@@ -1557,8 +1606,12 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({
               </label>
               <input
                 type="date"
-                value={planMoveDate}
-                onChange={(e) => setPlanMoveDate(e.target.value)}
+                value={planMoveDate < todayDate ? todayDate : planMoveDate}
+                min={todayDate}
+                onChange={(e) => {
+                  const d = e.target.value;
+                  setPlanMoveDate(!d || d < todayDate ? todayDate : d);
+                }}
                 className="w-full px-3.5 py-2.5 rounded-xl bg-[#F8F9FA] dark:bg-[#0F1114] border border-[#E2E5E9] dark:border-[#2A2F38] text-sm min-h-[44px]"
                 required
               />
@@ -1684,6 +1737,11 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({
                       onClick={() => {
                         setPlanTitle(p.title);
                         setPlanCategory(p.category);
+                        if (planExerciseIds.length === 0) {
+                          setPlanExerciseIds(
+                            suggestExercisesForFocus(p.title, p.category, allDays, exercises).exerciseIds
+                          );
+                        }
                       }}
                       className={`px-2 py-1 rounded-md text-[10px] font-semibold cursor-pointer ${
                         planTitle.toLowerCase() === p.title.toLowerCase()
@@ -1696,17 +1754,30 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({
                   ))}
                 </div>
 
-                <div className="p-3.5 rounded-xl bg-[#F8F9FA] dark:bg-[#111317] border border-[#E2E5E9] dark:border-[#2A2F38]">
+                <div className="p-3.5 rounded-xl bg-[#F8F9FA] dark:bg-[#111317] border border-[#E2E5E9] dark:border-[#2A2F38] space-y-3">
                   <ExercisePickerSection
-                    label="Exercises for This Day Only"
-                    helperText="Customize exercises solely for this date without altering templates or other days."
+                    label="Exercises for This Day"
+                    helperText="Selected exercises automatically load when you click Start Workout."
                     selectedIds={planExerciseIds}
                     onChange={setPlanExerciseIds}
                     exercises={exercises}
                     onExerciseCreated={() => onRefresh()}
                     onNotify={onNotify}
-                    defaultOpen={!editingSchedule}
+                    defaultOpen={true}
                   />
+                  {editingSchedule && (
+                    <label className="flex items-center gap-2 pt-2 border-t border-[#E2E5E9] dark:border-[#242932] text-xs font-medium cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={applyToUpcoming}
+                        onChange={(e) => setApplyToUpcoming(e.target.checked)}
+                        className="w-4 h-4 accent-lime-400"
+                      />
+                      <span>
+                        Also apply these exercises to all upcoming &ldquo;{planTitle || editingSchedule.title}&rdquo; days in Planner
+                      </span>
+                    </label>
+                  )}
                 </div>
               </>
             )}
@@ -1751,7 +1822,11 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({
                   disabled={busyAction}
                   className="px-5 py-2.5 rounded-xl bg-lime-400 hover:bg-lime-300 disabled:opacity-50 text-[#0F1114] text-sm font-semibold min-h-[44px] cursor-pointer"
                 >
-                  {busyAction ? 'Saving...' : 'Save Day'}
+                  {busyAction
+                    ? 'Saving...'
+                    : planStatus === 'rest'
+                      ? 'Save Rest Day'
+                      : `Save Day (${planExerciseIds.length} ex)`}
                 </button>
               </div>
             </div>

@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../lib/api';
+import { getBestWorkingSet, isValidPerformanceSet } from '../lib/performance';
 import type { Exercise, WorkoutDay, WorkoutSplit } from '../types';
 
 interface WorkoutHubProps {
@@ -541,9 +542,7 @@ export const WorkoutHub: React.FC<WorkoutHubProps> = ({
                     <div className="divide-y divide-[#E2E5E9] dark:divide-[#242932]">
                       {day.exercises.map((link, idx) => {
                         const linkedExercise = exercises.find((exercise) => exercise.id === link.exercise_id);
-                        const previousSets = link.latestSession?.sets.filter(
-                          (set) => set.weight !== null || set.reps !== null
-                        ) || [];
+                        const previousSets = link.latestSession?.sets.filter(isValidPerformanceSet) || [];
                         const previousPerformance = previousSets
                           .map((set) => `${set.weight ?? 0} kg × ${set.reps ?? 0}`)
                           .join(' · ');
@@ -717,14 +716,12 @@ export const WorkoutHub: React.FC<WorkoutHubProps> = ({
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {filteredLibrary.map((ex) => {
-              const topSet = ex.latestSession?.sets?.reduce(
-                (b, c) => ((c.weight ?? 0) > (b.weight ?? 0) ? c : b),
-                ex.latestSession.sets[0]
-              );
+              const topSet = getBestWorkingSet(ex.latestSession?.sets);
+              const hasPb = ex.personalRecord && ex.personalRecord.reps_at_max_weight > 0;
               return (
                 <div
                   key={ex.id}
-                  className="bg-white dark:bg-[#171A1F] border border-[#E2E5E9] dark:border-[#2A2F38] rounded-2xl overflow-hidden flex flex-col justify-between"
+                  className="bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] rounded-2xl overflow-hidden flex flex-col justify-between"
                 >
                   <div>
                     <div className="h-36 w-full relative bg-[#111317] overflow-hidden">
@@ -734,7 +731,7 @@ export const WorkoutHub: React.FC<WorkoutHubProps> = ({
                         referrerPolicy="no-referrer"
                         className="w-full h-full object-cover"
                       />
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent" />
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-transparent" />
                       <div className="absolute bottom-3 left-4 right-4 flex items-end justify-between gap-2">
                         <div className="min-w-0">
                           <div className="text-[11px] text-lime-300 font-medium">
@@ -756,7 +753,7 @@ export const WorkoutHub: React.FC<WorkoutHubProps> = ({
 
                     <div className="p-4 space-y-2 text-xs">
                       <div className="flex items-center justify-between text-[#5C6470] dark:text-[#9CA3AF]">
-                        <span>Latest Completed</span>
+                        <span>Latest Best Set</span>
                         <span className="font-mono tabular-nums font-medium text-[#111315] dark:text-[#F4F5F6]">
                           {topSet
                             ? `${topSet.weight ?? 0} kg × ${topSet.reps ?? 0} (${ex.latestSession?.sessionDate})`
@@ -765,9 +762,9 @@ export const WorkoutHub: React.FC<WorkoutHubProps> = ({
                       </div>
                       <div className="flex items-center justify-between text-[#5C6470] dark:text-[#9CA3AF]">
                         <span>Personal Best</span>
-                        <span className="font-mono tabular-nums font-semibold text-orange-600 dark:text-orange-400">
-                          {ex.personalRecord
-                            ? `${ex.personalRecord.max_weight} kg × ${ex.personalRecord.reps_at_max_weight}`
+                        <span className="font-mono tabular-nums font-bold text-amber-600 dark:text-amber-400">
+                          {hasPb
+                            ? `${ex.personalRecord!.max_weight} kg × ${ex.personalRecord!.reps_at_max_weight} (1RM ${ex.personalRecord!.estimated_1rm} kg)`
                             : '—'}
                         </span>
                       </div>

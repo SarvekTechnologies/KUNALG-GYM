@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { jsonError, withAuth } from '@/lib/api-handler';
 import { uid } from '@/lib/gym-repo';
+import { parseAssignedExerciseIds } from '@/lib/planner-utils';
 import { getSupabaseAdmin } from '@/lib/supabase-server';
 
 export async function POST(req: NextRequest, context: { params: Promise<{ id: string }> }) {
@@ -87,9 +88,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
           .maybeSingle();
 
         if (existingSchedule) {
-          const ids = Array.isArray(existingSchedule.assigned_exercise_ids_json)
-            ? existingSchedule.assigned_exercise_ids_json
-            : [];
+          const ids = parseAssignedExerciseIds(existingSchedule.assigned_exercise_ids_json);
           if (!ids.includes(exercise.id)) {
             await sb
               .from('workout_schedules')

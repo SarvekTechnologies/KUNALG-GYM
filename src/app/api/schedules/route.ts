@@ -91,12 +91,18 @@ export async function GET(req: NextRequest) {
       const dayExercises = row.workout_day_id ? dayExMap.get(row.workout_day_id) || [] : [];
       const extraIds = parseAssignedExerciseIds(row.assigned_exercise_ids_json);
 
-      const allAssigned = [...dayExercises];
-      for (const eid of extraIds) {
-        const ee = exMap.get(eid);
-        if (ee && !allAssigned.some((a) => a.id === ee.id)) {
-          allAssigned.push(ee);
+      // When explicit exercises are set on the schedule row, they are authoritative (order & selection).
+      // Otherwise fall back to the linked workout day template's exercises.
+      const allAssigned: Array<{ id: string; name: string; muscle_group: string; category: string }> = [];
+      if (extraIds.length > 0) {
+        for (const eid of extraIds) {
+          const ee = exMap.get(eid);
+          if (ee && !allAssigned.some((a) => a.id === ee.id)) {
+            allAssigned.push(ee);
+          }
         }
+      } else {
+        allAssigned.push(...dayExercises);
       }
 
       let computedStatus = row.status;

@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useState } from 'react';
-import { Download, Lock, LogOut, Shield, Upload } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Check, Download, Lock, LogOut, Shield, Upload } from 'lucide-react';
 import { api, downloadWithAuth } from '../lib/api';
 import type { DashboardWidgets, ThemeMode, UserProfile, UserSettings } from '../types';
+import { SmartNumberInput } from './SmartNumberInput';
 
 interface ProfileSettingsProps {
   user: UserProfile;
@@ -29,6 +30,24 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
   const [nameDraft, setNameDraft] = useState(user.name);
   const [emailDraft, setEmailDraft] = useState(user.email || '');
   const [savingProfile, setSavingProfile] = useState(false);
+  const [autoSaveNote, setAutoSaveNote] = useState<'idle' | 'saving' | 'saved'>('idle');
+
+  // Nutrition targets (auto-saved)
+  const [proteinTarget, setProteinTarget] = useState<number | null>(settings.daily_protein_target);
+  const [calorieTarget, setCalorieTarget] = useState<number | null>(settings.daily_calorie_target);
+  const [carbsTarget, setCarbsTarget] = useState<number | null>(settings.daily_carbs_target);
+  const [fatTarget, setFatTarget] = useState<number | null>(settings.daily_fat_target);
+  const [waterTarget, setWaterTarget] = useState<number | null>(settings.daily_water_target_ml);
+
+  const profileTimerRef = useRef<number | null>(null);
+  const targetsTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (profileTimerRef.current) window.clearTimeout(profileTimerRef.current);
+      if (targetsTimerRef.current) window.clearTimeout(targetsTimerRef.current);
+    };
+  }, []);
 
   // Password Security
   const [currentPw, setCurrentPw] = useState('');
@@ -36,13 +55,47 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
   const [pwSaving, setPwSaving] = useState(false);
 
   const updateSetting = async (patch: Partial<UserSettings>) => {
+    setAutoSaveNote('saving');
     try {
       const updated = await api.patch<UserSettings>('/settings', patch);
       onSettingsUpdated(updated);
-      onNotify('Setting saved');
+      setAutoSaveNote('saved');
     } catch (err: any) {
+      setAutoSaveNote('idle');
       onNotify(err.message || 'Could not update setting', 'error');
     }
+  };
+
+  const scheduleProfileAutosave = (nextName: string, nextEmail: string) => {
+    if (!nextName.trim()) return;
+    setAutoSaveNote('saving');
+    if (profileTimerRef.current) window.clearTimeout(profileTimerRef.current);
+    profileTimerRef.current = window.setTimeout(async () => {
+      try {
+        const updated = await api.patch<UserProfile>('/profile', {
+          name: nextName.trim(),
+          email: nextEmail.trim(),
+        });
+        onUserUpdated(updated);
+        setAutoSaveNote('saved');
+      } catch {
+        setAutoSaveNote('idle');
+      }
+    }, 500);
+  };
+
+  const scheduleNutritionTargetAutosave = (patch: Partial<UserSettings>) => {
+    setAutoSaveNote('saving');
+    if (targetsTimerRef.current) window.clearTimeout(targetsTimerRef.current);
+    targetsTimerRef.current = window.setTimeout(async () => {
+      try {
+        const updated = await api.patch<UserSettings>('/settings', patch);
+        onSettingsUpdated(updated);
+        setAutoSaveNote('saved');
+      } catch {
+        setAutoSaveNote('idle');
+      }
+    }, 450);
   };
 
   const toggleWidget = async (key: keyof DashboardWidgets) => {
@@ -156,17 +209,25 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
           </p>
         </div>
 
-        <button
-          onClick={onSignOut}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white dark:bg-[#171A1F] border border-[#E2E5E9] dark:border-[#2A2F38] text-xs font-semibold text-[#111315] dark:text-white hover:border-red-500/40 min-h-[42px] self-start cursor-pointer"
-        >
-          <LogOut className="w-4 h-4" />
-          <span>Sign Out / Switch Profile</span>
-        </button>
+        <div className="flex items-center gap-3 self-start">
+          {autoSaveNote !== 'idle' && (
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-lime-400/15 text-lime-700 dark:text-lime-400 text-xs font-semibold">
+              <Check className="w-3.5 h-3.5" />
+              {autoSaveNote === 'saving' ? 'Saving...' : 'Auto-saved'}
+            </span>
+          )}
+          <button
+            onClick={onSignOut}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] text-xs font-semibold text-[#111315] dark:text-white hover:border-red-500/40 min-h-[42px] cursor-pointer"
+          >
+            <LogOut className="w-4 h-4" />
+            <span>Sign Out / Switch Profile</span>
+          </button>
+        </div>
       </div>
 
       {/* Athlete Profile */}
-      <section className="bg-white dark:bg-[#171A1F] border border-[#E2E5E9] dark:border-[#2A2F38] rounded-2xl p-5 sm:p-6">
+      <section className="bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] rounded-2xl p-5 sm:p-6">
         <div className="flex flex-col sm:flex-row sm:items-center gap-4 mb-5">
           <img
             src={user.avatar_url || '/images/profile_athlete_avatar_1796577770371.jpg'}
@@ -185,35 +246,128 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
         <form onSubmit={handleSaveProfile} className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
           <div>
             <label className="block text-xs font-medium text-[#5C6470] dark:text-[#9CA3AF] mb-1">
-              Athlete Name
+              Athlete Name (auto-saves)
             </label>
             <input
               type="text"
               value={nameDraft}
-              onChange={(e) => setNameDraft(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl bg-[#F8F9FA] dark:bg-[#0F1114] border border-[#E2E5E9] dark:border-[#2A2F38] text-sm min-h-[44px]"
+              onChange={(e) => {
+                setNameDraft(e.target.value);
+                scheduleProfileAutosave(e.target.value, emailDraft);
+              }}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#F8F9FA] dark:bg-[#0B0D10] border border-[#E2E5E9] dark:border-[#252B36] text-sm min-h-[44px]"
               required
             />
           </div>
           <div>
             <label className="block text-xs font-medium text-[#5C6470] dark:text-[#9CA3AF] mb-1">
-              Email
+              Email (auto-saves)
             </label>
             <input
               type="email"
               value={emailDraft}
-              onChange={(e) => setEmailDraft(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl bg-[#F8F9FA] dark:bg-[#0F1114] border border-[#E2E5E9] dark:border-[#2A2F38] text-sm min-h-[44px]"
+              onChange={(e) => {
+                setEmailDraft(e.target.value);
+                scheduleProfileAutosave(nameDraft, e.target.value);
+              }}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#F8F9FA] dark:bg-[#0B0D10] border border-[#E2E5E9] dark:border-[#252B36] text-sm min-h-[44px]"
             />
           </div>
           <button
             type="submit"
             disabled={savingProfile}
-            className="px-5 py-2.5 rounded-xl bg-lime-400 hover:bg-lime-300 text-[#0F1114] text-sm font-semibold min-h-[44px] cursor-pointer"
+            className="px-5 py-2.5 rounded-xl bg-lime-400 hover:bg-lime-300 text-[#0B0D10] text-sm font-bold min-h-[44px] cursor-pointer"
           >
             {savingProfile ? 'Saving...' : 'Save Profile'}
           </button>
         </form>
+      </section>
+
+      {/* Daily Nutrition Targets (Auto-saved) */}
+      <section className="bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] rounded-2xl p-5 sm:p-6 space-y-4">
+        <div>
+          <h3 className="font-display text-2xl font-bold">Daily Nutrition &amp; Water Targets</h3>
+          <p className="text-xs text-[#5C6470] dark:text-[#9CA3AF]">
+            Changes save automatically and sync with your Diet Tracker.
+          </p>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+          <div>
+            <label className="block text-xs font-medium text-[#5C6470] dark:text-[#9CA3AF] mb-1">
+              Protein (g)
+            </label>
+            <SmartNumberInput
+              value={proteinTarget}
+              allowDecimal={false}
+              ariaLabel="Daily protein target"
+              onChangeValue={(val) => {
+                setProteinTarget(val);
+                if (val && val >= 10) scheduleNutritionTargetAutosave({ daily_protein_target: val });
+              }}
+              className="w-full px-3 py-2 rounded-xl bg-[#F8F9FA] dark:bg-[#0B0D10] border border-[#E2E5E9] dark:border-[#252B36] font-mono text-sm min-h-[42px]"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-[#5C6470] dark:text-[#9CA3AF] mb-1">
+              Calories (kcal)
+            </label>
+            <SmartNumberInput
+              value={calorieTarget}
+              allowDecimal={false}
+              ariaLabel="Daily calorie target"
+              onChangeValue={(val) => {
+                setCalorieTarget(val);
+                if (val && val >= 500) scheduleNutritionTargetAutosave({ daily_calorie_target: val });
+              }}
+              className="w-full px-3 py-2 rounded-xl bg-[#F8F9FA] dark:bg-[#0B0D10] border border-[#E2E5E9] dark:border-[#252B36] font-mono text-sm min-h-[42px]"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-[#5C6470] dark:text-[#9CA3AF] mb-1">
+              Carbs (g)
+            </label>
+            <SmartNumberInput
+              value={carbsTarget}
+              allowDecimal={false}
+              ariaLabel="Daily carbs target"
+              onChangeValue={(val) => {
+                setCarbsTarget(val);
+                if (val !== null && val >= 0) scheduleNutritionTargetAutosave({ daily_carbs_target: val });
+              }}
+              className="w-full px-3 py-2 rounded-xl bg-[#F8F9FA] dark:bg-[#0B0D10] border border-[#E2E5E9] dark:border-[#252B36] font-mono text-sm min-h-[42px]"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-[#5C6470] dark:text-[#9CA3AF] mb-1">
+              Fats (g)
+            </label>
+            <SmartNumberInput
+              value={fatTarget}
+              allowDecimal={false}
+              ariaLabel="Daily fat target"
+              onChangeValue={(val) => {
+                setFatTarget(val);
+                if (val !== null && val >= 0) scheduleNutritionTargetAutosave({ daily_fat_target: val });
+              }}
+              className="w-full px-3 py-2 rounded-xl bg-[#F8F9FA] dark:bg-[#0B0D10] border border-[#E2E5E9] dark:border-[#252B36] font-mono text-sm min-h-[42px]"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-[#5C6470] dark:text-[#9CA3AF] mb-1">
+              Water (ml)
+            </label>
+            <SmartNumberInput
+              value={waterTarget}
+              allowDecimal={false}
+              ariaLabel="Daily water target"
+              onChangeValue={(val) => {
+                setWaterTarget(val);
+                if (val && val >= 500) scheduleNutritionTargetAutosave({ daily_water_target_ml: val });
+              }}
+              className="w-full px-3 py-2 rounded-xl bg-[#F8F9FA] dark:bg-[#0B0D10] border border-[#E2E5E9] dark:border-[#252B36] font-mono text-sm min-h-[42px]"
+            />
+          </div>
+        </div>
       </section>
 
       {/* Appearance & Customization */}

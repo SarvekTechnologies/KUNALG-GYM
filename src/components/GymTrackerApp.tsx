@@ -4,6 +4,8 @@ import React, { useCallback, useEffect, useState } from "react";
 import {
   Activity,
   Award,
+  Calendar,
+  Check,
   CheckCircle2,
   Database,
   Dumbbell,
@@ -11,10 +13,11 @@ import {
   Home,
   Play,
   RefreshCw,
+  Trophy,
   User,
   X,
 } from "lucide-react";
-import { api, setAuthToken } from "@/lib/api";
+import { api, getAuthToken, setAuthToken } from "@/lib/api";
 import type {
   AttendanceResponse,
   Exercise,
@@ -64,6 +67,7 @@ export function GymTrackerApp() {
   const [activeTab, setActiveTab] = useState<
     "home" | "workout" | "history" | "progress" | "profile"
   >("home");
+  const [progressExerciseId, setProgressExerciseId] = useState<string | null>(null);
   const [subView, setSubView] = useState<
     null | "diet" | "attendance" | "planner"
   >(null);
@@ -102,6 +106,15 @@ export function GymTrackerApp() {
     msg: string;
     tone: "success" | "error";
   } | null>(null);
+
+  const [pendingStartRequest, setPendingStartRequest] = useState<{
+    workoutDayId?: string;
+    customName?: string;
+    exerciseIds?: string[];
+    scheduleId?: string;
+  } | null>(null);
+  const [plannerInitialDate, setPlannerInitialDate] = useState<string | null>(null);
+  const [showStartChooser, setShowStartChooser] = useState(false);
 
   const todayDate = getTodayDateString();
 
@@ -182,6 +195,21 @@ export function GymTrackerApp() {
       setSetupMessage("");
       setAuthAccounts(status.users);
 
+      const existingToken = getAuthToken();
+      if (existingToken) {
+        try {
+          const me = await api.get<{ user: UserProfile }>("/auth/me");
+          setUser(me.user);
+          const loadedSettings = await loadAllData();
+          if (loadedSettings.welcome_screen_enabled && !welcomeDismissed) {
+            setShowWelcome(true);
+          }
+          return;
+        } catch {
+          setAuthToken(null);
+        }
+      }
+
       try {
         const auto = await api.post<{ token: string; user: UserProfile }>(
           "/auth/auto-session",
@@ -247,17 +275,12 @@ export function GymTrackerApp() {
     }
   };
 
-  const handleStartWorkout = async (
+  const startFreshSession = async (
     workoutDayId?: string,
     customName?: string,
     exerciseIds?: string[],
     scheduleId?: string,
   ) => {
-    if (activeSession) {
-      setInWorkoutMode(true);
-      setShowWelcome(false);
-      return;
-    }
     try {
       const started = await api.post<WorkoutSession>("/sessions/start", {
         workoutDayId,
@@ -270,8 +293,62 @@ export function GymTrackerApp() {
       setInWorkoutMode(true);
       setShowWelcome(false);
     } catch (err: any) {
+      if (err?.status === 409) {
+        try {
+          const recovered = await api.get<WorkoutSession | null>("/sessions/active");
+          if (recovered) {
+            setActiveSession(recovered);
+            setInWorkoutMode(true);
+            setShowWelcome(false);
+            return;
+          }
+        } catch {
+          // fall through to toast
+        }
+      }
       notify(err.message || "Could not start workout session", "error");
     }
+  };
+
+  const handleStartWorkout = async (
+    workoutDayId?: string,
+    customName?: string,
+    exerciseIds?: string[],
+    scheduleId?: string,
+  ) => {
+    if (activeSession) {
+      const hasExplicitTarget = Boolean(
+        scheduleId || workoutDayId || (exerciseIds && exerciseIds.length > 0),
+      );
+      if (!hasExplicitTarget) {
+        setInWorkoutMode(true);
+        setShowWelcome(false);
+        return;
+      }
+
+      const activeHasLoggedSets = activeSession.exercises.some((ex) =>
+        ex.sets.some(
+          (s) => s.weight !== null || s.reps !== null || s.completed === 1,
+        ),
+      );
+
+      // If current unfinished session has zero logged sets, automatically replace it with the selected Planner/Day workout
+      if (!activeHasLoggedSets) {
+        try {
+          await api.delete(`/sessions/${activeSession.id}/discard`);
+          setActiveSession(null);
+          await startFreshSession(workoutDayId, customName, exerciseIds, scheduleId);
+          return;
+        } catch {
+          // fall through to prompt
+        }
+      }
+
+      setPendingStartRequest({ workoutDayId, customName, exerciseIds, scheduleId });
+      return;
+    }
+
+    await startFreshSession(workoutDayId, customName, exerciseIds, scheduleId);
   };
 
   if (!authReady) {
@@ -394,14 +471,41 @@ SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
   }
 
   const activeSplit = splits.find((s) => s.is_active) || splits[0] || null;
+  const todayPlannedList = schedules.filter(
+    (s) => s.scheduled_date === todayDate && s.status === "planned",
+  );
   const todaySchedule =
-    schedules.find((s) => s.scheduled_date === todayDate && s.status === "planned") ||
+    todayPlannedList.find((s) => s.assignedExercises.length > 0) ||
+    todayPlannedList[todayPlannedList.length - 1] ||
     schedules.find((s) => s.scheduled_date === todayDate) ||
     null;
   const upcomingSchedule =
     schedules.find(
       (s) => s.scheduled_date > todayDate && s.computedStatus === "planned",
     ) || null;
+
+  const handleTriggerQuickStart = () => {
+    setWelcomeDismissed(true);
+    setShowWelcome(false);
+    if (activeSession) {
+      setInWorkoutMode(true);
+      return;
+    }
+    if (
+      todaySchedule &&
+      todaySchedule.computedStatus === "planned" &&
+      todaySchedule.assignedExercises.length > 0
+    ) {
+      handleStartWorkout(
+        todaySchedule.workout_day_id || undefined,
+        todaySchedule.title,
+        todaySchedule.assignedExercises.map((e) => e.id),
+        todaySchedule.id,
+      );
+      return;
+    }
+    setShowStartChooser(true);
+  };
 
   if (showWelcome) {
     return (
@@ -413,19 +517,7 @@ SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
           setShowWelcome(false);
           setWelcomeDismissed(true);
         }}
-        onQuickStartWorkout={() => {
-          setWelcomeDismissed(true);
-          if (todaySchedule && todaySchedule.computedStatus === "planned") {
-            handleStartWorkout(
-              todaySchedule.workout_day_id || undefined,
-              todaySchedule.title,
-              todaySchedule.assignedExercises.map((e) => e.id),
-              todaySchedule.id,
-            );
-          } else {
-            handleStartWorkout(activeSplit?.days[0]?.id);
-          }
-        }}
+        onQuickStartWorkout={handleTriggerQuickStart}
       />
     );
   }
@@ -436,6 +528,7 @@ SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
         <ActiveWorkoutMode
           session={activeSession}
           allExercises={exercises}
+          plannedTodayExercises={todaySchedule?.assignedExercises || []}
           settings={settings}
           onSessionChange={setActiveSession}
           onFinished={async (newPrs) => {
@@ -488,58 +581,57 @@ SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
   ];
 
   return (
-    <div className="min-h-screen bg-[#F8F9FA] dark:bg-[#0F1114] text-[#111315] dark:text-[#F4F5F6] pb-24 md:pb-10">
-      <header className="sticky top-0 z-30 bg-white/90 dark:bg-[#14171C]/90 backdrop-blur-md border-b border-[#E2E5E9] dark:border-[#242932]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-8">
+    <div className="min-h-screen bg-[#F8F9FA] dark:bg-[#0B0D10] text-[#111315] dark:text-[#F4F5F6] pb-24 md:pb-10">
+      <header className="sticky top-0 z-30 bg-white/90 dark:bg-[#111419]/90 backdrop-blur-md border-b border-[#E2E5E9] dark:border-[#232832]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-6">
           <button
             onClick={() => {
               setActiveTab("home");
               setSubView(null);
             }}
-            className="font-display text-lg sm:text-xl font-bold tracking-tight text-[#111315] dark:text-white whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-2.5 font-display text-lg sm:text-xl font-bold tracking-tight text-[#111315] dark:text-white whitespace-nowrap shrink-0 cursor-pointer"
           >
-            KUNAL&apos;S GYM TRACKER
+            <span className="w-8 h-8 rounded-xl bg-lime-400 text-[#0B0D10] flex items-center justify-center shadow-sm shadow-lime-400/25">
+              <Dumbbell className="w-4 h-4" />
+            </span>
+            <span>KUNAL&apos;S GYM TRACKER</span>
           </button>
 
-          <nav className="hidden md:flex items-center gap-6 text-sm font-medium">
-            {navItems.map((item) => (
-              <button
-                key={item.id}
-                onClick={() => {
-                  setActiveTab(item.id);
-                  setSubView(null);
-                }}
-                className={`py-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  activeTab === item.id && !subView
-                    ? "text-lime-700 dark:text-lime-400 font-semibold border-b-2 border-lime-500"
-                    : "text-[#5C6470] dark:text-[#9CA3AF] hover:text-[#111315] dark:hover:text-white"
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
+          <nav className="hidden md:flex items-center gap-1 p-1 rounded-xl bg-[#F1F3F5] dark:bg-[#171B23] border border-[#E2E5E9] dark:border-[#252B36] text-xs font-semibold">
+            {navItems.map((item) => {
+              const active = activeTab === item.id && !subView;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => {
+                    setActiveTab(item.id);
+                    setSubView(null);
+                  }}
+                  className={`px-3.5 py-2 rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                    active
+                      ? "bg-white dark:bg-[#232A36] text-lime-700 dark:text-lime-400 shadow-sm"
+                      : "text-[#5C6470] dark:text-[#9CA3AF] hover:text-[#111315] dark:hover:text-white"
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
           </nav>
 
-          <div className="shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
+            <span
+              title="All workouts, sets, attendance, and settings save automatically"
+              className="hidden lg:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-lime-400/10 border border-lime-500/25 text-[11px] font-semibold text-lime-700 dark:text-lime-400"
+            >
+              <Check className="w-3 h-3" /> Auto-Save On
+            </span>
             <button
-              onClick={() => {
-                if (activeSession) {
-                  setInWorkoutMode(true);
-                } else if (todaySchedule && todaySchedule.computedStatus === "planned") {
-                  handleStartWorkout(
-                    todaySchedule.workout_day_id || undefined,
-                    todaySchedule.title,
-                    todaySchedule.assignedExercises.map((e) => e.id),
-                    todaySchedule.id,
-                  );
-                } else {
-                  handleStartWorkout(activeSplit?.days[0]?.id);
-                }
-              }}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[40px] cursor-pointer ${
+              onClick={handleTriggerQuickStart}
+              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-colors whitespace-nowrap shrink-0 min-h-[40px] cursor-pointer ${
                 activeSession
-                  ? "bg-orange-500 hover:bg-orange-400 text-[#0F1114]"
-                  : "bg-lime-400 hover:bg-lime-300 text-[#0F1114]"
+                  ? "bg-orange-500 hover:bg-orange-400 text-[#0B0D10] shadow-sm shadow-orange-500/20"
+                  : "bg-lime-400 hover:bg-lime-300 text-[#0B0D10] shadow-sm shadow-lime-400/20"
               }`}
             >
               <Play className="w-3.5 h-3.5 fill-current" />
@@ -583,14 +675,14 @@ SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
         )}
 
         {prBanner.length > 0 && (
-          <div className="bg-lime-400/15 border border-lime-500/40 rounded-2xl p-4 flex items-start justify-between gap-3">
+          <div className="bg-amber-500/10 border border-amber-500/40 rounded-2xl p-4 flex items-start justify-between gap-3">
             <div className="flex items-start gap-3">
-              <Award className="w-5 h-5 text-orange-500 shrink-0 mt-0.5" />
+              <Trophy className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
               <div>
                 <div className="text-sm font-bold text-[#111315] dark:text-white">
-                  New Personal Record{prBanner.length > 1 ? "s" : ""} Achieved!
+                  New Personal Best{prBanner.length > 1 ? "s" : ""} Achieved!
                 </div>
-                <div className="text-xs text-[#5C6470] dark:text-[#D1D5DB] mt-0.5">
+                <div className="text-xs text-[#5C6470] dark:text-[#D1D5DB] mt-0.5 font-mono">
                   {prBanner
                     .map(
                       (p) =>
@@ -632,6 +724,7 @@ SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
             exercises={exercises}
             settings={settings}
             todayDate={todayDate}
+            initialEditDate={plannerInitialDate}
             onStartScheduledWorkout={(sched) =>
               handleStartWorkout(
                 sched.workout_day_id || undefined,
@@ -644,7 +737,10 @@ SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
               await loadAllData();
             }}
             onSettingsUpdated={setSettings}
-            onBack={() => setSubView(null)}
+            onBack={() => {
+              setSubView(null);
+              setPlannerInitialDate(null);
+            }}
             onNotify={notify}
           />
         ) : activeTab === "home" ? (
@@ -662,8 +758,8 @@ SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
             weeklyFrequency={progressSummary.weeklyFrequency}
             personalRecords={progressSummary.personalRecords}
             todayDate={todayDate}
-            onStartWorkout={(dayId, schedId, customName) =>
-              handleStartWorkout(dayId, customName, undefined, schedId)
+            onStartWorkout={(dayId, schedId, customName, exIds) =>
+              handleStartWorkout(dayId, customName, exIds, schedId)
             }
             onResumeWorkout={() => setInWorkoutMode(true)}
             onToggleTodayAttendance={async () => {
@@ -685,13 +781,23 @@ SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
               setActiveTab(t);
               setSubView(null);
             }}
+            onOpenExerciseProgress={(exId) => {
+              setProgressExerciseId(exId);
+              setActiveTab("progress");
+              setSubView(null);
+            }}
             onOpenSubView={(v) => {
               if (v === "settings") {
                 setActiveTab("profile");
                 setSubView(null);
               } else {
+                setPlannerInitialDate(null);
                 setSubView(v);
               }
+            }}
+            onPlanToday={() => {
+              setPlannerInitialDate(todayDate);
+              setSubView("planner");
             }}
           />
         ) : activeTab === "workout" ? (
@@ -721,6 +827,7 @@ SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
             exercises={exercises}
             personalRecords={progressSummary.personalRecords}
             weeklyFrequency={progressSummary.weeklyFrequency}
+            initialExerciseId={progressExerciseId}
             onNotify={notify}
           />
         ) : (
@@ -768,6 +875,209 @@ SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
           })}
         </div>
       </nav>
+
+      {pendingStartRequest && activeSession && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] rounded-2xl p-6 space-y-4">
+            <h3 className="font-display text-2xl font-bold">
+              Workout Already in Progress
+            </h3>
+            <p className="text-sm text-[#5C6470] dark:text-[#9CA3AF]">
+              You have logged sets in{" "}
+              <strong className="text-[#111315] dark:text-white">
+                {activeSession.workout_day_name}
+              </strong>
+              . Would you like to sync exercises from{" "}
+              <strong className="text-lime-600 dark:text-lime-400">
+                {pendingStartRequest.customName || "the selected workout"}
+              </strong>{" "}
+              into it, start fresh, or resume as-is?
+            </p>
+            <div className="space-y-2 pt-1">
+              {pendingStartRequest.exerciseIds &&
+                pendingStartRequest.exerciseIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        const updated = await api.post<WorkoutSession>(
+                          `/sessions/${activeSession.id}/exercises`,
+                          {
+                            exercise_ids: pendingStartRequest.exerciseIds,
+                            initialSets: 3,
+                          },
+                        );
+                        setActiveSession(updated);
+                        setPendingStartRequest(null);
+                        setInWorkoutMode(true);
+                        notify("Added planned exercises to your active workout");
+                      } catch (err: any) {
+                        notify(err.message || "Could not sync exercises", "error");
+                      }
+                    }}
+                    className="w-full py-2.5 px-4 rounded-xl bg-lime-400 hover:bg-lime-300 text-[#0B0D10] text-sm font-bold cursor-pointer"
+                  >
+                    Add Planned Exercises to Active Workout
+                  </button>
+                )}
+              <button
+                type="button"
+                onClick={async () => {
+                  const req = pendingStartRequest;
+                  setPendingStartRequest(null);
+                  try {
+                    await api.delete(`/sessions/${activeSession.id}/discard`);
+                    setActiveSession(null);
+                    await startFreshSession(
+                      req.workoutDayId,
+                      req.customName,
+                      req.exerciseIds,
+                      req.scheduleId,
+                    );
+                  } catch (err: any) {
+                    notify(err.message || "Could not start new workout", "error");
+                  }
+                }}
+                className="w-full py-2.5 px-4 rounded-xl bg-orange-500 hover:bg-orange-400 text-[#0B0D10] text-sm font-bold cursor-pointer"
+              >
+                Replace &amp; Start {pendingStartRequest.customName || "New Workout"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPendingStartRequest(null);
+                  setInWorkoutMode(true);
+                }}
+                className="w-full py-2.5 px-4 rounded-xl bg-[#F1F3F5] dark:bg-[#1E242E] text-sm font-semibold cursor-pointer"
+              >
+                Resume Existing Workout
+              </button>
+              <button
+                type="button"
+                onClick={() => setPendingStartRequest(null)}
+                className="w-full py-2 text-xs text-[#9CA3AF] cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showStartChooser && (
+        <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] rounded-2xl p-5 sm:p-6 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="font-display text-xl font-bold">Start Today&apos;s Workout</h3>
+                <p className="text-xs text-[#5C6470] dark:text-[#9CA3AF] mt-1">
+                  {todaySchedule?.computedStatus === "planned"
+                    ? `Your planned workout "${todaySchedule.title}" does not have exercises assigned yet.`
+                    : todaySchedule?.computedStatus === "rest"
+                      ? "Today is scheduled as a Rest & Recovery Day."
+                      : todaySchedule?.computedStatus === "missed"
+                        ? "Today was marked Absent and shifted in your Planner."
+                        : "Pick exercises in the Planner or choose a workout day below."}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowStartChooser(false)}
+                className="p-1.5 text-[#9CA3AF] hover:text-[#111315] dark:hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowStartChooser(false);
+                  setActiveTab("home");
+                  setPlannerInitialDate(todayDate);
+                  setSubView("planner");
+                }}
+                className="w-full py-3 px-4 rounded-xl bg-lime-400 hover:bg-lime-300 text-[#0B0D10] text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Calendar className="w-4 h-4" />
+                <span>Plan Today&apos;s Exercises</span>
+              </button>
+
+              {upcomingSchedule && upcomingSchedule.assignedExercises.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowStartChooser(false);
+                    handleStartWorkout(
+                      upcomingSchedule.workout_day_id || undefined,
+                      upcomingSchedule.title,
+                      upcomingSchedule.assignedExercises.map((e) => e.id),
+                      undefined,
+                    );
+                  }}
+                  className="w-full py-2.5 px-4 rounded-xl bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#E2E5E9] dark:border-[#252B36] hover:border-lime-500/40 text-left flex items-center justify-between gap-2 cursor-pointer"
+                >
+                  <div>
+                    <div className="text-xs font-bold text-[#111315] dark:text-white">
+                      Train Next: {upcomingSchedule.title}
+                    </div>
+                    <div className="text-[11px] text-[#5C6470] dark:text-[#9CA3AF]">
+                      Scheduled {upcomingSchedule.scheduled_date} · {upcomingSchedule.assignedExercises.length} exercises
+                    </div>
+                  </div>
+                  <Play className="w-3.5 h-3.5 text-lime-500 shrink-0 fill-current" />
+                </button>
+              )}
+
+              {((activeSplit?.days?.length ? activeSplit.days : allDays) || [])
+                .filter((d) => d.exercises.length > 0)
+                .slice(0, 6)
+                .map((d) => (
+                  <button
+                    key={d.id}
+                    type="button"
+                    onClick={() => {
+                      setShowStartChooser(false);
+                      handleStartWorkout(d.id, d.name);
+                    }}
+                    className="w-full py-2.5 px-4 rounded-xl bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#E2E5E9] dark:border-[#252B36] hover:border-lime-500/40 text-left flex items-center justify-between gap-2 cursor-pointer"
+                  >
+                    <div>
+                      <div className="text-xs font-semibold text-[#111315] dark:text-white">
+                        {d.name}
+                      </div>
+                      <div className="text-[11px] text-[#5C6470] dark:text-[#9CA3AF]">
+                        {d.exercises.length} exercises
+                      </div>
+                    </div>
+                    <Play className="w-3.5 h-3.5 text-[#9CA3AF] shrink-0" />
+                  </button>
+                ))}
+            </div>
+
+            <div className="pt-2 border-t border-[#E2E5E9] dark:border-[#212630] flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowStartChooser(false);
+                  handleStartWorkout(undefined, "Custom Workout");
+                }}
+                className="text-xs font-medium text-[#5C6470] dark:text-[#9CA3AF] hover:text-[#111315] dark:hover:text-white hover:underline cursor-pointer"
+              >
+                Start Blank Custom Session
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowStartChooser(false)}
+                className="text-xs font-medium text-[#9CA3AF] cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {toast && (
         <div

@@ -1,10 +1,16 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { jsonError, withAuth } from '@/lib/api-handler';
-import { getLatestCompletedExercisePerformance, sanitizeImageUrl, uid } from '@/lib/gym-repo';
+import {
+  getLatestCompletedExercisePerformance,
+  reconcileCorruptedPersonalRecords,
+  sanitizeImageUrl,
+  uid,
+} from '@/lib/gym-repo';
 import { getSupabaseAdmin } from '@/lib/supabase-server';
 
 export async function GET(req: NextRequest) {
   return withAuth(req, async (userId) => {
+    await reconcileCorruptedPersonalRecords(userId);
     const sb = getSupabaseAdmin();
     const [{ data: exercises, error }, { data: prs }, { data: dayLinks }, { data: completedSessions }] =
       await Promise.all([
