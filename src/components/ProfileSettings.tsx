@@ -175,7 +175,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
     onChange: () => void;
   }> = ({ label, description, checked, onChange }) => (
     <div className="flex items-center justify-between gap-4 py-3">
-      <div>
+      <div className="min-w-0 flex-1">
         <div className="text-sm font-semibold text-[#111315] dark:text-white">{label}</div>
         <div className="text-xs text-[#5C6470] dark:text-[#9CA3AF]">{description}</div>
       </div>
@@ -209,7 +209,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-3 self-start">
+        <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto sm:self-start">
           {autoSaveNote !== 'idle' && (
             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-lime-400/15 text-lime-700 dark:text-lime-400 text-xs font-semibold">
               <Check className="w-3.5 h-3.5" />
@@ -218,9 +218,9 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
           )}
           <button
             onClick={onSignOut}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] text-xs font-semibold text-[#111315] dark:text-white hover:border-red-500/40 min-h-[42px] cursor-pointer"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] text-xs font-semibold text-[#111315] dark:text-white hover:border-red-500/40 min-h-[44px] cursor-pointer"
           >
-            <LogOut className="w-4 h-4" />
+            <LogOut className="w-4 h-4 shrink-0" />
             <span>Sign Out / Switch Profile</span>
           </button>
         </div>
@@ -513,7 +513,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
             </div>
 
             <div className="pt-3 mt-2 border-t border-[#E2E5E9] dark:border-[#242932] flex items-center justify-between gap-3">
-              <div>
+              <div className="min-w-0 flex-1">
                 <div className="text-sm font-semibold">Minimum Rep Gap for Reminder</div>
                 <div className="text-xs text-[#5C6470] dark:text-[#9CA3AF]">
                   Minimum rep difference at same weight to trigger a reminder
@@ -524,7 +524,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
                 onChange={(e) =>
                   updateSetting({ min_comparison_reps: Number(e.target.value) })
                 }
-                className="px-3 py-2 rounded-xl bg-[#F8F9FA] dark:bg-[#0F1114] border border-[#E2E5E9] dark:border-[#2A2F38] text-xs font-mono min-h-[40px]"
+                className="shrink-0 min-w-[96px] px-3 py-2 rounded-xl bg-[#F8F9FA] dark:bg-[#0F1114] border border-[#E2E5E9] dark:border-[#2A2F38] text-xs font-mono min-h-[42px]"
               >
                 {[1, 2, 3, 4].map((n) => (
                   <option key={n} value={n}>

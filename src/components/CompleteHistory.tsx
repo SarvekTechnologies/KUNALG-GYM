@@ -313,10 +313,10 @@ export const CompleteHistory: React.FC<CompleteHistoryProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-1 p-1 bg-[#E9ECEF] dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] rounded-xl self-start">
+        <div className="grid grid-cols-2 sm:inline-flex items-center gap-1 p-1 bg-[#E9ECEF] dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] rounded-xl w-full sm:w-auto">
           <button
             onClick={() => setViewMode('by_session')}
-            className={`px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+            className={`px-3 py-2 rounded-lg text-xs font-semibold min-h-[40px] whitespace-nowrap cursor-pointer transition-colors ${
               viewMode === 'by_session'
                 ? 'bg-white dark:bg-[#222834] text-[#111315] dark:text-white shadow-sm'
                 : 'text-[#5C6470] dark:text-[#9CA3AF] hover:text-[#111315] dark:hover:text-white'
@@ -326,7 +326,7 @@ export const CompleteHistory: React.FC<CompleteHistoryProps> = ({
           </button>
           <button
             onClick={() => setViewMode('by_exercise')}
-            className={`px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+            className={`px-3 py-2 rounded-lg text-xs font-semibold min-h-[40px] whitespace-nowrap cursor-pointer transition-colors ${
               viewMode === 'by_exercise'
                 ? 'bg-white dark:bg-[#222834] text-[#111315] dark:text-white shadow-sm'
                 : 'text-[#5C6470] dark:text-[#9CA3AF] hover:text-[#111315] dark:hover:text-white'
@@ -396,8 +396,8 @@ export const CompleteHistory: React.FC<CompleteHistoryProps> = ({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Instant search exercise, muscle, or workout..."
-            className="w-full bg-transparent text-sm focus:outline-none"
+            placeholder="Search exercise, muscle, workout..."
+            className="w-full min-w-0 bg-transparent text-base sm:text-sm focus:outline-none"
           />
           {search && (
             <button
@@ -577,7 +577,7 @@ export const CompleteHistory: React.FC<CompleteHistoryProps> = ({
                     const currentAllTimePr = exerciseLookup.get(ex.exercise_id)?.personalRecord;
 
                     return (
-                      <div key={ex.id} className="px-5 py-4">
+                      <div key={ex.id} className="px-4 sm:px-5 py-4">
                         <button
                           onClick={() => toggleExpand(key)}
                           className="w-full flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-left cursor-pointer group"
@@ -630,7 +630,7 @@ export const CompleteHistory: React.FC<CompleteHistoryProps> = ({
                         </button>
 
                         {expanded && (
-                          <div className="mt-3 pl-7 space-y-2">
+                          <div className="mt-3 pl-2 sm:pl-7 space-y-2">
                             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
                               {ex.sets.map((st) => {
                                 const valid = isValidPerformanceSet(st);
@@ -797,18 +797,18 @@ export const CompleteHistory: React.FC<CompleteHistoryProps> = ({
             onSubmit={handleSaveHistoricalEdit}
             className="w-full max-w-2xl bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] rounded-2xl overflow-hidden max-h-[90vh] flex flex-col"
           >
-            <div className="px-6 py-4 border-b border-[#E2E5E9] dark:border-[#212630] flex items-center justify-between">
-              <div>
-                <h3 className="font-display text-2xl font-bold">Edit Workout Record</h3>
+            <div className="px-4 sm:px-6 py-4 border-b border-[#E2E5E9] dark:border-[#212630] flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="font-display text-xl sm:text-2xl font-bold">Edit Workout Record</h3>
                 <p className="text-xs text-[#5C6470] dark:text-[#9CA3AF]">
                   Fix weights, reps, duration, or remove accidental sets — Personal Bests recalculate automatically.
                 </p>
               </div>
-              <button type="button" onClick={() => setEditingSession(null)} className="p-2 text-[#9CA3AF] cursor-pointer">
+              <button type="button" onClick={() => setEditingSession(null)} className="p-2 text-[#9CA3AF] min-h-[40px] min-w-[40px] shrink-0 flex items-center justify-center cursor-pointer">
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="p-6 overflow-y-auto space-y-5">
+            <div className="p-4 sm:p-6 overflow-y-auto space-y-5">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-[#5C6470] dark:text-[#9CA3AF] mb-1">
@@ -865,9 +865,9 @@ export const CompleteHistory: React.FC<CompleteHistoryProps> = ({
                       </button>
                     </div>
                     {draftSets.map((st) => (
-                      <div key={st.id} className="grid grid-cols-12 gap-2 items-center">
-                        <div className="col-span-2 text-xs font-mono">Set {st.set_number}</div>
-                        <div className="col-span-4">
+                      <div key={st.id} className="grid grid-cols-[44px_minmax(0,1fr)_minmax(0,1fr)_auto] gap-2 items-center">
+                        <div className="text-xs font-mono">Set {st.set_number}</div>
+                        <div className="min-w-0">
                           <SmartNumberInput
                             value={st.weight}
                             allowDecimal={true}
@@ -881,10 +881,10 @@ export const CompleteHistory: React.FC<CompleteHistoryProps> = ({
                                 ),
                               }))
                             }
-                            className="w-full px-3 py-2 rounded-lg bg-white dark:bg-[#171B22] border border-[#E2E5E9] dark:border-[#2B323F] font-mono tabular-nums text-sm min-h-[40px]"
+                            className="w-full min-w-0 px-2.5 py-2 rounded-lg bg-white dark:bg-[#171B22] border border-[#E2E5E9] dark:border-[#2B323F] font-mono tabular-nums text-base sm:text-sm min-h-[42px]"
                           />
                         </div>
-                        <div className="col-span-4">
+                        <div className="min-w-0">
                           <SmartNumberInput
                             value={st.reps}
                             allowDecimal={false}
@@ -898,15 +898,15 @@ export const CompleteHistory: React.FC<CompleteHistoryProps> = ({
                                 ),
                               }))
                             }
-                            className="w-full px-3 py-2 rounded-lg bg-white dark:bg-[#171B22] border border-[#E2E5E9] dark:border-[#2B323F] font-mono tabular-nums text-sm min-h-[40px]"
+                            className="w-full min-w-0 px-2.5 py-2 rounded-lg bg-white dark:bg-[#171B22] border border-[#E2E5E9] dark:border-[#2B323F] font-mono tabular-nums text-base sm:text-sm min-h-[42px]"
                           />
                         </div>
-                        <div className="col-span-2 flex justify-end">
+                        <div className="flex justify-end shrink-0">
                           <button
                             type="button"
                             onClick={() => handleRemoveDraftSet(ex.id, st)}
                             aria-label="Delete set"
-                            className="p-2 text-[#9CA3AF] hover:text-red-500 cursor-pointer"
+                            className="p-2 text-[#9CA3AF] hover:text-red-500 min-h-[40px] min-w-[40px] flex items-center justify-center cursor-pointer"
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>

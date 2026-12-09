@@ -196,10 +196,10 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   return (
     <div className="space-y-6">
       {/* Motivational Greeting + Primary Focus */}
-      <div className="relative overflow-hidden rounded-2xl bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] p-5 sm:p-6">
+      <div className="relative overflow-hidden rounded-2xl bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] p-4 sm:p-6">
         <div className="pointer-events-none absolute -top-24 -right-24 w-64 h-64 rounded-full bg-lime-400/10 blur-3xl" />
         <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div>
+          <div className="min-w-0">
             <p className="text-xs font-semibold text-lime-600 dark:text-lime-400 tracking-wide uppercase">
               {new Date(`${todayDate}T12:00:00`).toLocaleDateString('en-US', {
                 weekday: 'long',
@@ -212,37 +212,39 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 ? `CHAL ${user.name.toUpperCase()}, TU KAR LEGA!`
                 : `Ready to Train, ${user.name}`}
             </h1>
-            <div className="flex flex-wrap items-center gap-2 mt-1.5 text-xs text-[#5C6470] dark:text-[#9CA3AF]">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 mt-2 text-xs text-[#5C6470] dark:text-[#9CA3AF]">
               <span className="px-2.5 py-0.5 rounded-md bg-[#F1F3F5] dark:bg-[#1C2129] font-medium text-[#111315] dark:text-[#D1D5DB]">
                 {activeSplit ? `Split: ${activeSplit.name}` : 'Custom Schedule'}
               </span>
-              <span>·</span>
-              <span>{validPersonalRecords.length} Personal Bests logged</span>
-              <span>·</span>
-              <span>{totalSessions} workouts completed</span>
+              <span className="px-2 py-0.5 rounded-md bg-[#F8F9FA] dark:bg-[#0E1116]">
+                {validPersonalRecords.length} PRs logged
+              </span>
+              <span className="px-2 py-0.5 rounded-md bg-[#F8F9FA] dark:bg-[#0E1116]">
+                {totalSessions} workouts completed
+              </span>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 shrink-0">
+          <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto shrink-0">
             {activeSession ? (
               <button
                 onClick={onResumeWorkout}
-                className="inline-flex items-center gap-2 bg-orange-500 hover:bg-orange-400 text-[#0B0D10] font-bold text-sm px-5 py-3 rounded-xl transition-colors min-h-[44px] whitespace-nowrap shrink-0 cursor-pointer shadow-sm shadow-orange-500/20"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-orange-500 hover:bg-orange-400 text-[#0B0D10] font-bold text-sm px-5 py-3 rounded-xl transition-colors min-h-[44px] cursor-pointer shadow-sm shadow-orange-500/20"
               >
-                <Play className="w-4 h-4 fill-current" />
-                <span>Resume {activeSession.workout_day_name}</span>
+                <Play className="w-4 h-4 fill-current shrink-0" />
+                <span className="truncate">Resume {activeSession.workout_day_name}</span>
               </button>
             ) : (
               <button
                 onClick={handleSmartPrimaryStart}
-                className="inline-flex items-center gap-2 bg-lime-400 hover:bg-lime-300 text-[#0B0D10] font-bold text-sm px-5 py-3 rounded-xl transition-colors min-h-[44px] whitespace-nowrap shrink-0 cursor-pointer shadow-sm shadow-lime-400/20"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-lime-400 hover:bg-lime-300 text-[#0B0D10] font-bold text-sm px-5 py-3 rounded-xl transition-colors min-h-[44px] cursor-pointer shadow-sm shadow-lime-400/20"
               >
                 {plannedEmpty ? (
-                  <Calendar className="w-4 h-4" />
+                  <Calendar className="w-4 h-4 shrink-0" />
                 ) : (
-                  <Play className="w-4 h-4 fill-current" />
+                  <Play className="w-4 h-4 fill-current shrink-0" />
                 )}
-                <span>{primaryStartLabel}</span>
+                <span className="truncate">{primaryStartLabel}</span>
               </button>
             )}
           </div>
@@ -253,13 +255,13 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
         {w.todayWorkout && (
           <section className="lg:col-span-7 bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] rounded-2xl overflow-hidden flex flex-col justify-between">
-            <div className="p-5 sm:p-6">
-              <div className="flex items-center justify-between gap-4 mb-4">
-                <div>
+            <div className="p-4 sm:p-6">
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 sm:gap-4 mb-4">
+                <div className="min-w-0">
                   <span className="text-xs font-semibold uppercase tracking-wider text-[#5C6470] dark:text-[#9CA3AF]">
                     Today&apos;s Workout
                   </span>
-                  <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#111315] dark:text-white mt-0.5">
+                  <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#111315] dark:text-white mt-0.5 break-words">
                     {todaySchedule
                       ? todaySchedule.computedStatus === 'rest'
                         ? 'Rest & Recovery Day'
@@ -273,7 +275,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                         : 'Open Workout Session'}
                   </h2>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex items-center gap-3 shrink-0 -mx-2 sm:mx-0">
                   <button
                     onClick={() => onOpenSubView('planner')}
                     className="text-xs font-medium text-[#5C6470] dark:text-[#9CA3AF] hover:text-lime-600 dark:hover:text-lime-400 hover:underline whitespace-nowrap min-h-[40px] px-2 cursor-pointer"
@@ -370,7 +372,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               )}
             </div>
 
-            <div className="px-5 sm:px-6 py-4 bg-[#F1F3F5] dark:bg-[#0E1116] border-t border-[#E2E5E9] dark:border-[#212630] flex flex-wrap items-center justify-between gap-3">
+            <div className="px-4 sm:px-6 py-3.5 sm:py-4 bg-[#F1F3F5] dark:bg-[#0E1116] border-t border-[#E2E5E9] dark:border-[#212630] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="text-xs text-[#5C6470] dark:text-[#9CA3AF]">
                 {activeSplit ? `${activeSplit.name} · ${activeSplit.days.length} days` : 'Ready when you are'}
               </div>
@@ -382,16 +384,16 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                     handleSmartPrimaryStart();
                   }
                 }}
-                className="inline-flex items-center gap-2 bg-lime-400 hover:bg-lime-300 text-[#0B0D10] font-bold text-sm px-4 py-2.5 rounded-xl transition-colors min-h-[42px] whitespace-nowrap shrink-0 cursor-pointer"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-lime-400 hover:bg-lime-300 text-[#0B0D10] font-bold text-sm px-4 py-2.5 rounded-xl transition-colors min-h-[44px] cursor-pointer"
               >
                 {activeSession ? (
-                  <Play className="w-4 h-4 fill-current" />
+                  <Play className="w-4 h-4 fill-current shrink-0" />
                 ) : plannedEmpty ? (
-                  <Calendar className="w-4 h-4" />
+                  <Calendar className="w-4 h-4 shrink-0" />
                 ) : (
-                  <Play className="w-4 h-4 fill-current" />
+                  <Play className="w-4 h-4 fill-current shrink-0" />
                 )}
-                <span>
+                <span className="truncate">
                   {activeSession ? 'Resume Session' : primaryStartLabel}
                 </span>
               </button>
@@ -400,7 +402,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
         )}
 
         {w.attendance && settings.attendance_tracking_enabled && (
-          <section className="lg:col-span-5 bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] rounded-2xl p-5 sm:p-6 flex flex-col justify-between">
+          <section className="lg:col-span-5 bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] rounded-2xl p-4 sm:p-6 flex flex-col justify-between">
             <div>
               <div className="flex items-center justify-between gap-3 mb-4">
                 <span className="text-xs font-semibold uppercase tracking-wider text-[#5C6470] dark:text-[#9CA3AF]">
@@ -414,30 +416,30 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 </button>
               </div>
 
-              <div className="grid grid-cols-3 gap-3 mb-5">
-                <div className="p-3 rounded-xl bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#E2E5E9] dark:border-[#212630]">
-                  <div className="text-xs text-[#5C6470] dark:text-[#9CA3AF]">Sessions</div>
-                  <div className="font-mono tabular-nums text-2xl font-bold text-[#111315] dark:text-white mt-1">
+              <div className="grid grid-cols-3 gap-2 sm:gap-3 mb-5">
+                <div className="p-2.5 sm:p-3 rounded-xl bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#E2E5E9] dark:border-[#212630]">
+                  <div className="text-[11px] sm:text-xs text-[#5C6470] dark:text-[#9CA3AF]">Sessions</div>
+                  <div className="font-mono tabular-nums text-xl sm:text-2xl font-bold text-[#111315] dark:text-white mt-1">
                     {totalSessions}
                   </div>
                 </div>
-                <div className="p-3 rounded-xl bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#E2E5E9] dark:border-[#212630]">
-                  <div className="text-xs text-[#5C6470] dark:text-[#9CA3AF]">Streak</div>
-                  <div className="font-mono tabular-nums text-2xl font-bold text-orange-600 dark:text-orange-400 mt-1 flex items-center gap-1">
+                <div className="p-2.5 sm:p-3 rounded-xl bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#E2E5E9] dark:border-[#212630]">
+                  <div className="text-[11px] sm:text-xs text-[#5C6470] dark:text-[#9CA3AF]">Streak</div>
+                  <div className="font-mono tabular-nums text-xl sm:text-2xl font-bold text-orange-600 dark:text-orange-400 mt-1 flex items-center gap-1">
                     <span>{attendance?.stats.currentStreak ?? 0}d</span>
-                    <Flame className="w-4 h-4" />
+                    <Flame className="w-4 h-4 shrink-0" />
                   </div>
                 </div>
-                <div className="p-3 rounded-xl bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#E2E5E9] dark:border-[#212630]">
-                  <div className="text-xs text-[#5C6470] dark:text-[#9CA3AF]">Visits</div>
-                  <div className="font-mono tabular-nums text-2xl font-bold text-[#111315] dark:text-white mt-1">
+                <div className="p-2.5 sm:p-3 rounded-xl bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#E2E5E9] dark:border-[#212630]">
+                  <div className="text-[11px] sm:text-xs text-[#5C6470] dark:text-[#9CA3AF]">Visits</div>
+                  <div className="font-mono tabular-nums text-xl sm:text-2xl font-bold text-[#111315] dark:text-white mt-1">
                     {attendance?.stats.totalVisits ?? 0}
                   </div>
                 </div>
               </div>
             </div>
 
-            <div className="flex items-center justify-between gap-3 pt-4 border-t border-[#E2E5E9] dark:border-[#212630]">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-4 border-t border-[#E2E5E9] dark:border-[#212630]">
               <div>
                 <div className="text-sm font-semibold text-[#111315] dark:text-white">
                   {isPresentToday
@@ -452,14 +454,14 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               </div>
               <button
                 onClick={onToggleTodayAttendance}
-                className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold transition-colors min-h-[42px] whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold transition-colors min-h-[44px] whitespace-nowrap shrink-0 cursor-pointer ${
                   isPresentToday
                     ? 'bg-lime-400 text-[#0B0D10] hover:bg-lime-300'
                     : 'bg-[#F1F3F5] dark:bg-[#1E242E] text-[#111315] dark:text-white hover:bg-[#E2E5E9] dark:hover:bg-[#28303C]'
                 }`}
               >
                 <Check className="w-4 h-4" />
-                <span>{isPresentToday ? 'Present ✓' : 'Mark Present'}</span>
+                <span>{isPresentToday ? 'Present' : 'Mark Present'}</span>
               </button>
             </div>
           </section>
@@ -468,17 +470,17 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
 
       {/* Quick Access Strip */}
       {w.quickAccess && (
-        <section className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <section className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
           {settings.diet_tracker_enabled && (
             <button
               onClick={() => onOpenSubView('diet')}
-              className="flex items-center justify-between p-4 rounded-2xl bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] hover:border-lime-500/50 transition-colors text-left min-h-[60px] cursor-pointer"
+              className="flex items-center justify-between gap-2 p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] hover:border-lime-500/50 transition-colors text-left min-h-[64px] cursor-pointer"
             >
-              <div className="flex items-center gap-3 min-w-0">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
                 <Utensils className="w-5 h-5 text-lime-600 dark:text-lime-400 shrink-0" />
                 <div className="min-w-0">
-                  <div className="text-sm font-semibold text-[#111315] dark:text-white truncate">Diet &amp; Macros</div>
-                  <div className="text-xs text-[#5C6470] dark:text-[#9CA3AF] truncate">Meals &amp; water</div>
+                  <div className="text-sm font-semibold text-[#111315] dark:text-white">Diet</div>
+                  <div className="text-[11px] sm:text-xs text-[#5C6470] dark:text-[#9CA3AF]">Meals &amp; water</div>
                 </div>
               </div>
               <ChevronRight className="w-4 h-4 text-[#9CA3AF] shrink-0" />
@@ -488,13 +490,13 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           {settings.attendance_tracking_enabled && (
             <button
               onClick={() => onOpenSubView('attendance')}
-              className="flex items-center justify-between p-4 rounded-2xl bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] hover:border-lime-500/50 transition-colors text-left min-h-[60px] cursor-pointer"
+              className="flex items-center justify-between gap-2 p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] hover:border-lime-500/50 transition-colors text-left min-h-[64px] cursor-pointer"
             >
-              <div className="flex items-center gap-3 min-w-0">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
                 <Check className="w-5 h-5 text-lime-600 dark:text-lime-400 shrink-0" />
                 <div className="min-w-0">
-                  <div className="text-sm font-semibold text-[#111315] dark:text-white truncate">Attendance</div>
-                  <div className="text-xs text-[#5C6470] dark:text-[#9CA3AF] truncate">Calendar &amp; streak</div>
+                  <div className="text-sm font-semibold text-[#111315] dark:text-white">Attendance</div>
+                  <div className="text-[11px] sm:text-xs text-[#5C6470] dark:text-[#9CA3AF]">Streak &amp; logs</div>
                 </div>
               </div>
               <ChevronRight className="w-4 h-4 text-[#9CA3AF] shrink-0" />
@@ -503,13 +505,13 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
 
           <button
             onClick={() => onOpenSubView('planner')}
-            className="flex items-center justify-between p-4 rounded-2xl bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] hover:border-lime-500/50 transition-colors text-left min-h-[60px] cursor-pointer"
+            className="flex items-center justify-between gap-2 p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] hover:border-lime-500/50 transition-colors text-left min-h-[64px] cursor-pointer"
           >
-            <div className="flex items-center gap-3 min-w-0">
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
               <Calendar className="w-5 h-5 text-lime-600 dark:text-lime-400 shrink-0" />
               <div className="min-w-0">
-                <div className="text-sm font-semibold text-[#111315] dark:text-white truncate">Planner</div>
-                <div className="text-xs text-[#5C6470] dark:text-[#9CA3AF] truncate">Weekly &amp; monthly</div>
+                <div className="text-sm font-semibold text-[#111315] dark:text-white">Planner</div>
+                <div className="text-[11px] sm:text-xs text-[#5C6470] dark:text-[#9CA3AF]">Plan &amp; shift</div>
               </div>
             </div>
             <ChevronRight className="w-4 h-4 text-[#9CA3AF] shrink-0" />
@@ -517,13 +519,13 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
 
           <button
             onClick={() => onNavigateTab('progress')}
-            className="flex items-center justify-between p-4 rounded-2xl bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] hover:border-amber-500/50 transition-colors text-left min-h-[60px] cursor-pointer"
+            className="flex items-center justify-between gap-2 p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] hover:border-amber-500/50 transition-colors text-left min-h-[64px] cursor-pointer"
           >
-            <div className="flex items-center gap-3 min-w-0">
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
               <TrendingUp className="w-5 h-5 text-amber-500 shrink-0" />
               <div className="min-w-0">
-                <div className="text-sm font-semibold text-[#111315] dark:text-white truncate">Progress</div>
-                <div className="text-xs text-[#5C6470] dark:text-[#9CA3AF] truncate">PRs &amp; charts</div>
+                <div className="text-sm font-semibold text-[#111315] dark:text-white">Progress</div>
+                <div className="text-[11px] sm:text-xs text-[#5C6470] dark:text-[#9CA3AF]">PRs &amp; charts</div>
               </div>
             </div>
             <ChevronRight className="w-4 h-4 text-[#9CA3AF] shrink-0" />
@@ -534,7 +536,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
       {/* Middle Analytical Row: Last Workout Summary + Weekly Activity */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {w.lastWorkout && (
-          <section className="lg:col-span-6 bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] rounded-2xl p-5 sm:p-6">
+          <section className="lg:col-span-6 bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] rounded-2xl p-4 sm:p-6">
             <div className="flex items-center justify-between mb-4">
               <h3 className="font-display text-xl font-bold text-[#111315] dark:text-white">
                 Last Workout Summary
@@ -554,7 +556,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                     <div className="text-base font-bold text-[#111315] dark:text-white">
                       {lastWorkout.workout_day_name}
                     </div>
-                    <div className="flex items-center gap-2 text-xs text-[#5C6470] dark:text-[#9CA3AF] mt-0.5">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-[#5C6470] dark:text-[#9CA3AF] mt-0.5">
                       <span>{lastWorkout.session_date}</span>
                       <span>·</span>
                       <span className="inline-flex items-center gap-1">
@@ -571,9 +573,12 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                     const stats = computeExerciseSetStats(ex.sets);
                     const hasPr = ex.sets.some((s) => s.is_pr === 1 && isValidPerformanceSet(s));
                     return (
-                      <div key={ex.id} className="py-2.5 flex items-center justify-between gap-3 text-sm">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="font-medium text-[#111315] dark:text-[#F4F5F6] truncate">
+                      <div
+                        key={ex.id}
+                        className="py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-3 text-sm"
+                      >
+                        <div className="flex items-center justify-between sm:justify-start gap-2 min-w-0">
+                          <span className="font-semibold text-[#111315] dark:text-[#F4F5F6] truncate">
                             {ex.exercise_name}
                           </span>
                           {hasPr && (
@@ -582,7 +587,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                             </span>
                           )}
                         </div>
-                        <span className="font-mono tabular-nums text-xs text-[#5C6470] dark:text-[#D1D5DB] whitespace-nowrap shrink-0">
+                        <span className="font-mono tabular-nums text-xs text-[#5C6470] dark:text-[#D1D5DB] sm:text-right">
                           Best: {stats.bestSet?.weight ?? 0} kg × {stats.bestSet?.reps ?? 0} · {stats.totalSets} sets · {formatVolumeKg(stats.totalVolume)}
                         </span>
                       </div>
@@ -670,26 +675,26 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
 
       {/* Personal Best Trophy Showcase */}
       {w.personalRecords && (
-        <section className="bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] rounded-2xl p-5 sm:p-6">
-          <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-xl bg-amber-500/15 flex items-center justify-center">
+        <section className="bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] rounded-2xl p-4 sm:p-6">
+          <div className="flex items-start sm:items-center justify-between gap-3 mb-4">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-amber-500/15 flex items-center justify-center shrink-0">
                 <Trophy className="w-4 h-4 text-amber-500" />
               </div>
-              <div>
-                <h3 className="font-display text-xl font-bold text-[#111315] dark:text-white leading-none">
+              <div className="min-w-0">
+                <h3 className="font-display text-xl font-bold text-[#111315] dark:text-white leading-tight">
                   Personal Bests (All-Time PRs)
                 </h3>
                 <p className="text-xs text-[#5C6470] dark:text-[#9CA3AF] mt-0.5">
-                  Tap any exercise to inspect its full progression chart
+                  Tap any exercise to inspect its progression
                 </p>
               </div>
             </div>
             <button
               onClick={() => onNavigateTab('progress')}
-              className="text-xs font-semibold text-lime-700 dark:text-lime-400 hover:underline min-h-[40px] px-1 cursor-pointer"
+              className="text-xs font-semibold text-lime-700 dark:text-lime-400 hover:underline min-h-[40px] px-1 whitespace-nowrap shrink-0 cursor-pointer"
             >
-              View All Analytics
+              View All
             </button>
           </div>
 

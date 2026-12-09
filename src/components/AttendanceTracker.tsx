@@ -151,17 +151,17 @@ export const AttendanceTracker: React.FC<AttendanceTrackerProps> = ({
 
         <button
           onClick={() => handleQuickToggle(todayDate)}
-          className={`inline-flex items-center gap-2 px-5 py-3 rounded-xl text-sm font-semibold min-h-[44px] whitespace-nowrap cursor-pointer ${
+          className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-sm font-semibold min-h-[44px] cursor-pointer ${
             recordsMap.get(todayDate)?.status === 'present'
               ? 'bg-lime-400 text-[#0F1114]'
               : 'bg-[#171A1F] dark:bg-lime-400 text-white dark:text-[#0F1114]'
           }`}
         >
-          <Check className="w-4 h-4" />
+          <Check className="w-4 h-4 shrink-0" />
           <span>
             {recordsMap.get(todayDate)?.status === 'present'
-              ? 'Today Marked ✓ (Tap to Untick)'
-              : 'Tick Today Present ✓'}
+              ? 'Today Present (Tap to Untick)'
+              : 'Mark Today Present'}
           </span>
         </button>
       </div>
@@ -196,24 +196,24 @@ export const AttendanceTracker: React.FC<AttendanceTrackerProps> = ({
       </div>
 
       {/* Monthly Attendance Calendar */}
-      <section className="bg-white dark:bg-[#171A1F] border border-[#E2E5E9] dark:border-[#2A2F38] rounded-2xl p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-          <h2 className="font-display text-2xl font-bold">Monthly Attendance Calendar</h2>
+      <section className="bg-white dark:bg-[#171A1F] border border-[#E2E5E9] dark:border-[#2A2F38] rounded-2xl p-3.5 sm:p-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 mb-4">
+          <h2 className="font-display text-xl sm:text-2xl font-bold">Monthly Attendance Calendar</h2>
           <input
             type="month"
             value={monthStr}
             onChange={(e) => setMonthStr(e.target.value)}
-            className="px-3 py-2 rounded-xl bg-[#F8F9FA] dark:bg-[#111317] border border-[#E2E5E9] dark:border-[#2A2F38] text-xs min-h-[40px]"
+            className="w-full sm:w-auto px-3 py-2 rounded-xl bg-[#F8F9FA] dark:bg-[#111317] border border-[#E2E5E9] dark:border-[#2A2F38] text-xs min-h-[42px]"
           />
         </div>
 
-        <div className="grid grid-cols-7 gap-2 text-center text-xs font-semibold text-[#5C6470] dark:text-[#9CA3AF] mb-2">
+        <div className="grid grid-cols-7 gap-1 sm:gap-2 text-center text-[11px] sm:text-xs font-semibold text-[#5C6470] dark:text-[#9CA3AF] mb-2">
           {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => (
             <div key={d}>{d}</div>
           ))}
         </div>
 
-        <div className="grid grid-cols-7 gap-2">
+        <div className="grid grid-cols-7 gap-1 sm:gap-2">
           {Array.from({ length: firstWeekday }).map((_, i) => (
             <div key={`empty_${i}`} />
           ))}
@@ -225,7 +225,7 @@ export const AttendanceTracker: React.FC<AttendanceTrackerProps> = ({
               <button
                 key={dateStr}
                 onClick={() => openDateEditor(dateStr)}
-                className={`p-2 rounded-xl border min-h-[54px] flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
+                className={`p-1 sm:p-2 rounded-lg sm:rounded-xl border min-h-[48px] sm:min-h-[54px] flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
                   rec?.status === 'present'
                     ? 'bg-lime-400/20 border-lime-500 text-[#111315] dark:text-lime-300 font-bold'
                     : rec?.status === 'rest'
@@ -322,10 +322,10 @@ export const AttendanceTracker: React.FC<AttendanceTrackerProps> = ({
 
       {/* Modal: Edit Attendance Date */}
       {selectedDate && (
-        <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
           <form
             onSubmit={handleSaveAttendance}
-            className="w-full max-w-md bg-white dark:bg-[#171A1F] border border-[#E2E5E9] dark:border-[#2A2F38] rounded-2xl p-6 space-y-4"
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto bg-white dark:bg-[#171A1F] border border-[#E2E5E9] dark:border-[#2A2F38] rounded-2xl p-4 sm:p-6 space-y-4"
           >
             <div className="flex items-center justify-between">
               <h3 className="font-display text-2xl font-bold">Attendance · {selectedDate}</h3>

@@ -125,6 +125,16 @@ export function GymTrackerApp() {
     }, 3500);
   };
 
+  const scrollTopMobile = () => {
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "auto" });
+    }
+  };
+
+  useEffect(() => {
+    scrollTopMobile();
+  }, [activeTab, subView, inWorkoutMode]);
+
   // Sync theme to documentElement
   useEffect(() => {
     const theme = settings?.theme || "dark";
@@ -581,20 +591,20 @@ SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
   ];
 
   return (
-    <div className="min-h-screen bg-[#F8F9FA] dark:bg-[#0B0D10] text-[#111315] dark:text-[#F4F5F6] pb-24 md:pb-10">
-      <header className="sticky top-0 z-30 bg-white/90 dark:bg-[#111419]/90 backdrop-blur-md border-b border-[#E2E5E9] dark:border-[#232832]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-6">
+    <div className="min-h-screen overflow-x-clip bg-[#F8F9FA] dark:bg-[#0B0D10] text-[#111315] dark:text-[#F4F5F6] pb-24 md:pb-10">
+      <header className="sticky top-0 z-30 pt-safe bg-white/95 dark:bg-[#111419]/95 backdrop-blur-md border-b border-[#E2E5E9] dark:border-[#232832]">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-6">
           <button
             onClick={() => {
               setActiveTab("home");
               setSubView(null);
             }}
-            className="inline-flex items-center gap-2.5 font-display text-lg sm:text-xl font-bold tracking-tight text-[#111315] dark:text-white whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-2 sm:gap-2.5 font-display text-base sm:text-xl font-bold tracking-tight text-[#111315] dark:text-white min-w-0 cursor-pointer"
           >
-            <span className="w-8 h-8 rounded-xl bg-lime-400 text-[#0B0D10] flex items-center justify-center shadow-sm shadow-lime-400/25">
+            <span className="w-8 h-8 rounded-xl bg-lime-400 text-[#0B0D10] flex items-center justify-center shrink-0 shadow-sm shadow-lime-400/25">
               <Dumbbell className="w-4 h-4" />
             </span>
-            <span>KUNAL&apos;S GYM TRACKER</span>
+            <span className="truncate">KUNAL&apos;S GYM TRACKER</span>
           </button>
 
           <nav className="hidden md:flex items-center gap-1 p-1 rounded-xl bg-[#F1F3F5] dark:bg-[#171B23] border border-[#E2E5E9] dark:border-[#252B36] text-xs font-semibold">
@@ -628,20 +638,23 @@ SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
             </span>
             <button
               onClick={handleTriggerQuickStart}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-colors whitespace-nowrap shrink-0 min-h-[40px] cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl text-xs font-bold transition-colors whitespace-nowrap shrink-0 min-h-[40px] cursor-pointer ${
                 activeSession
                   ? "bg-orange-500 hover:bg-orange-400 text-[#0B0D10] shadow-sm shadow-orange-500/20"
                   : "bg-lime-400 hover:bg-lime-300 text-[#0B0D10] shadow-sm shadow-lime-400/20"
               }`}
             >
               <Play className="w-3.5 h-3.5 fill-current" />
-              <span>{activeSession ? "Resume Workout" : "Start Workout"}</span>
+              <span className="sm:hidden">{activeSession ? "Resume" : "Start"}</span>
+              <span className="hidden sm:inline">
+                {activeSession ? "Resume Workout" : "Start Workout"}
+              </span>
             </button>
           </div>
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+      <main className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-5 sm:space-y-6">
         {activeSession && !inWorkoutMode && (
           <div className="bg-orange-500/10 border border-orange-500/40 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -850,7 +863,7 @@ SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
         aria-label="Primary Bottom Navigation"
         className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-[#14171C]/95 backdrop-blur-md border-t border-[#E2E5E9] dark:border-[#242932] pb-safe"
       >
-        <div className="grid grid-cols-5 items-center h-16">
+        <div className="grid grid-cols-5 items-center h-16 px-1">
           {navItems.map((item) => {
             const isActive = activeTab === item.id && !subView;
             return (
@@ -860,14 +873,14 @@ SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
                   setActiveTab(item.id);
                   setSubView(null);
                 }}
-                className={`flex flex-col items-center justify-center gap-0.5 h-full min-h-[44px] transition-colors cursor-pointer ${
+                className={`flex flex-col items-center justify-center gap-0.5 h-full min-h-[48px] px-1 rounded-xl transition-colors cursor-pointer ${
                   isActive
                     ? "text-lime-700 dark:text-lime-400 font-semibold"
                     : "text-[#5C6470] dark:text-[#9CA3AF]"
                 }`}
               >
                 {item.icon}
-                <span className="text-[10px] tracking-tight whitespace-nowrap">
+                <span className="text-[11px] tracking-tight whitespace-nowrap">
                   {item.label}
                 </span>
               </button>
@@ -877,8 +890,8 @@ SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
       </nav>
 
       {pendingStartRequest && activeSession && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-md bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] rounded-2xl p-6 space-y-4">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] rounded-2xl p-5 sm:p-6 space-y-4">
             <h3 className="font-display text-2xl font-bold">
               Workout Already in Progress
             </h3>
@@ -965,8 +978,8 @@ SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
       )}
 
       {showStartChooser && (
-        <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-md bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] rounded-2xl p-5 sm:p-6 space-y-4">
+        <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] rounded-2xl p-5 sm:p-6 space-y-4">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h3 className="font-display text-xl font-bold">Start Today&apos;s Workout</h3>
@@ -1081,7 +1094,7 @@ SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
 
       {toast && (
         <div
-          className={`fixed bottom-20 md:bottom-6 right-4 sm:right-6 z-50 px-4 py-3 rounded-xl text-xs font-semibold shadow-lg flex items-center gap-2 ${
+          className={`fixed bottom-20 md:bottom-6 left-3 right-3 sm:left-auto sm:right-6 z-50 px-4 py-3 rounded-xl text-xs font-semibold shadow-lg flex items-center justify-center sm:justify-start gap-2 ${
             toast.tone === "error"
               ? "bg-red-500 text-white"
               : "bg-lime-400 text-[#0F1114]"

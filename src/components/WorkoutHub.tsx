@@ -356,7 +356,7 @@ export const WorkoutHub: React.FC<WorkoutHubProps> = ({
   return (
     <div className="space-y-6">
       {/* Header + Mode Switcher */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h1 className="font-display text-3xl font-bold text-[#111315] dark:text-white">
             Workouts &amp; Exercise Library
@@ -366,37 +366,37 @@ export const WorkoutHub: React.FC<WorkoutHubProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1 p-1 bg-[#E9ECEF] dark:bg-[#171A1F] border border-[#E2E5E9] dark:border-[#2A2F38] rounded-xl">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2.5 w-full md:w-auto">
+          <div className="grid grid-cols-2 sm:inline-flex items-center gap-1 p-1 bg-[#E9ECEF] dark:bg-[#171A1F] border border-[#E2E5E9] dark:border-[#2A2F38] rounded-xl w-full sm:w-auto">
             <button
               onClick={() => setSubTab('splits')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+              className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold min-h-[40px] transition-colors whitespace-nowrap cursor-pointer ${
                 subTab === 'splits'
                   ? 'bg-white dark:bg-[#242933] text-[#111315] dark:text-white shadow-sm'
                   : 'text-[#5C6470] dark:text-[#9CA3AF] hover:text-[#111315] dark:hover:text-white'
               }`}
             >
-              <Layers className="w-3.5 h-3.5" />
+              <Layers className="w-3.5 h-3.5 shrink-0" />
               <span>Splits &amp; Days</span>
             </button>
             <button
               onClick={() => setSubTab('library')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+              className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold min-h-[40px] transition-colors whitespace-nowrap cursor-pointer ${
                 subTab === 'library'
                   ? 'bg-white dark:bg-[#242933] text-[#111315] dark:text-white shadow-sm'
                   : 'text-[#5C6470] dark:text-[#9CA3AF] hover:text-[#111315] dark:hover:text-white'
               }`}
             >
-              <BookOpen className="w-3.5 h-3.5" />
-              <span>Exercise Library ({exercises.length})</span>
+              <BookOpen className="w-3.5 h-3.5 shrink-0" />
+              <span>Library ({exercises.length})</span>
             </button>
           </div>
 
           <button
             onClick={() => onStartWorkout(undefined, 'Custom Workout')}
-            className="inline-flex items-center gap-2 bg-lime-400 hover:bg-lime-300 text-[#0F1114] font-semibold text-xs px-4 py-2.5 rounded-xl transition-colors min-h-[42px] whitespace-nowrap shrink-0 cursor-pointer"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-lime-400 hover:bg-lime-300 text-[#0F1114] font-semibold text-xs px-4 py-2.5 rounded-xl transition-colors min-h-[44px] whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <Play className="w-3.5 h-3.5 fill-current" />
+            <Play className="w-3.5 h-3.5 fill-current shrink-0" />
             <span>Quick Blank Session</span>
           </button>
         </div>
@@ -558,26 +558,26 @@ export const WorkoutHub: React.FC<WorkoutHubProps> = ({
                               }
                               setDragInfo(null);
                             }}
-                            className="py-2.5 flex items-center justify-between gap-2 group"
+                            className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 group"
                           >
-                            <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="flex items-start sm:items-center gap-2.5 min-w-0">
                               <GripVertical className="w-4 h-4 text-[#9CA3AF] cursor-grab shrink-0 hidden sm:block" />
                               <img
                                 src={link.image_url || PRESET_IMAGES[0].url}
                                 alt={link.name}
                                 referrerPolicy="no-referrer"
-                                className="w-9 h-9 rounded-lg object-cover shrink-0 bg-[#262B34]"
+                                className="w-10 h-10 sm:w-9 sm:h-9 rounded-lg object-cover shrink-0 bg-[#262B34]"
                               />
-                              <div className="min-w-0">
-                                <div className="text-sm font-semibold text-[#111315] dark:text-[#F4F5F6] truncate">
+                              <div className="min-w-0 flex-1">
+                                <div className="text-sm font-semibold text-[#111315] dark:text-[#F4F5F6] break-words sm:truncate">
                                   {link.name}
                                 </div>
-                                <div className="text-xs text-[#5C6470] dark:text-[#9CA3AF] truncate">
+                                <div className="text-xs text-[#5C6470] dark:text-[#9CA3AF]">
                                   {link.muscle_group} · {link.category} · {link.target_sets} sets
                                 </div>
                                 {link.latestSession ? (
                                   <div
-                                    className="text-[11px] text-[#5C6470] dark:text-[#9CA3AF] truncate"
+                                    className="text-[11px] text-[#5C6470] dark:text-[#9CA3AF] break-words sm:truncate"
                                     title={`${link.latestSession.sessionDate} · ${previousPerformance || 'No logged sets'}`}
                                   >
                                     Last {link.latestSession.sessionDate}:{' '}
@@ -587,46 +587,46 @@ export const WorkoutHub: React.FC<WorkoutHubProps> = ({
                                   <div className="text-[11px] text-[#9CA3AF]">No Previous Session</div>
                                 )}
                                 {link.exercise_notes && (
-                                  <div className="text-[11px] text-lime-700 dark:text-lime-400 truncate">
+                                  <div className="text-[11px] text-lime-700 dark:text-lime-400 break-words sm:truncate">
                                     Cue: {link.exercise_notes}
                                   </div>
                                 )}
                               </div>
                             </div>
 
-                            <div className="flex items-center gap-0.5 shrink-0">
+                            <div className="flex items-center justify-end gap-1 shrink-0 pt-1 sm:pt-0">
                               {linkedExercise && (
                                 <button
                                   onClick={() => openCreateExerciseModal(linkedExercise)}
                                   title="Edit exercise name and category"
                                   aria-label={`Edit ${link.name}`}
-                                  className="p-1.5 rounded text-[#9CA3AF] hover:text-lime-500 min-h-[36px] min-w-[36px] flex items-center justify-center cursor-pointer"
+                                  className="p-2 rounded-lg text-[#9CA3AF] hover:text-lime-500 min-h-[40px] min-w-[40px] flex items-center justify-center cursor-pointer"
                                 >
-                                  <Edit3 className="w-3.5 h-3.5" />
+                                  <Edit3 className="w-4 h-4" />
                                 </button>
                               )}
                               <button
                                 onClick={() => handleReorderExercises(day, idx, idx - 1)}
                                 disabled={idx === 0}
                                 aria-label="Move exercise up"
-                                className="p-1.5 rounded text-[#9CA3AF] hover:text-white disabled:opacity-30 min-h-[36px] min-w-[36px] flex items-center justify-center cursor-pointer"
+                                className="p-2 rounded-lg text-[#9CA3AF] hover:text-white disabled:opacity-30 min-h-[40px] min-w-[40px] flex items-center justify-center cursor-pointer"
                               >
-                                <ArrowUp className="w-3.5 h-3.5" />
+                                <ArrowUp className="w-4 h-4" />
                               </button>
                               <button
                                 onClick={() => handleReorderExercises(day, idx, idx + 1)}
                                 disabled={idx === day.exercises.length - 1}
                                 aria-label="Move exercise down"
-                                className="p-1.5 rounded text-[#9CA3AF] hover:text-white disabled:opacity-30 min-h-[36px] min-w-[36px] flex items-center justify-center cursor-pointer"
+                                className="p-2 rounded-lg text-[#9CA3AF] hover:text-white disabled:opacity-30 min-h-[40px] min-w-[40px] flex items-center justify-center cursor-pointer"
                               >
-                                <ArrowDown className="w-3.5 h-3.5" />
+                                <ArrowDown className="w-4 h-4" />
                               </button>
                               <button
                                 onClick={() => handleRemoveExerciseFromDay(day.id, link.id, link.name)}
                                 aria-label={`Remove ${link.name} from ${day.name}`}
-                                className="p-1.5 rounded text-[#9CA3AF] hover:text-red-500 min-h-[36px] min-w-[36px] flex items-center justify-center cursor-pointer"
+                                className="p-2 rounded-lg text-[#9CA3AF] hover:text-red-500 min-h-[40px] min-w-[40px] flex items-center justify-center cursor-pointer"
                               >
-                                <X className="w-3.5 h-3.5" />
+                                <X className="w-4 h-4" />
                               </button>
                             </div>
                           </div>
@@ -678,23 +678,23 @@ export const WorkoutHub: React.FC<WorkoutHubProps> = ({
       ) : (
         /* CENTRAL EXERCISE LIBRARY */
         <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-[#171A1F] border border-[#E2E5E9] dark:border-[#2A2F38] rounded-2xl p-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-[#171A1F] border border-[#E2E5E9] dark:border-[#2A2F38] rounded-2xl p-3.5 sm:p-4">
             <div className="flex flex-1 items-center gap-2.5 bg-[#F8F9FA] dark:bg-[#111317] border border-[#E2E5E9] dark:border-[#2A2F38] rounded-xl px-3.5 min-h-[44px]">
               <Search className="w-4 h-4 text-[#9CA3AF] shrink-0" />
               <input
                 type="text"
                 value={libSearch}
                 onChange={(e) => setLibSearch(e.target.value)}
-                placeholder="Search exercises by name, muscle, or equipment..."
-                className="w-full bg-transparent text-sm text-[#111315] dark:text-white focus:outline-none"
+                placeholder="Search name, muscle, equipment..."
+                className="w-full min-w-0 bg-transparent text-base sm:text-sm text-[#111315] dark:text-white focus:outline-none"
               />
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 w-full sm:w-auto">
               <select
                 value={libMuscleFilter}
                 onChange={(e) => setLibMuscleFilter(e.target.value)}
-                className="px-3 py-2 rounded-xl text-xs font-medium bg-[#F8F9FA] dark:bg-[#111317] border border-[#E2E5E9] dark:border-[#2A2F38] text-[#111315] dark:text-white min-h-[44px]"
+                className="flex-1 sm:flex-none px-3 py-2 rounded-xl text-xs font-medium bg-[#F8F9FA] dark:bg-[#111317] border border-[#E2E5E9] dark:border-[#2A2F38] text-[#111315] dark:text-white min-h-[44px]"
               >
                 <option value="All">All Muscles</option>
                 {MUSCLE_GROUPS.map((m) => (
@@ -744,25 +744,25 @@ export const WorkoutHub: React.FC<WorkoutHubProps> = ({
                         <button
                           onClick={() => openCreateExerciseModal(ex)}
                           title="Edit / Rename exercise"
-                          className="p-2 rounded-lg bg-black/50 hover:bg-black/80 text-white min-h-[36px] min-w-[36px] flex items-center justify-center cursor-pointer"
+                          className="p-2 rounded-lg bg-black/50 hover:bg-black/80 text-white min-h-[40px] min-w-[40px] flex items-center justify-center shrink-0 cursor-pointer"
                         >
-                          <Edit3 className="w-3.5 h-3.5" />
+                          <Edit3 className="w-4 h-4" />
                         </button>
                       </div>
                     </div>
 
                     <div className="p-4 space-y-2 text-xs">
-                      <div className="flex items-center justify-between text-[#5C6470] dark:text-[#9CA3AF]">
+                      <div className="flex flex-wrap items-center justify-between gap-1 text-[#5C6470] dark:text-[#9CA3AF]">
                         <span>Latest Best Set</span>
-                        <span className="font-mono tabular-nums font-medium text-[#111315] dark:text-[#F4F5F6]">
+                        <span className="font-mono tabular-nums font-medium text-[#111315] dark:text-[#F4F5F6] text-right">
                           {topSet
                             ? `${topSet.weight ?? 0} kg × ${topSet.reps ?? 0} (${ex.latestSession?.sessionDate})`
                             : 'No Previous Session'}
                         </span>
                       </div>
-                      <div className="flex items-center justify-between text-[#5C6470] dark:text-[#9CA3AF]">
+                      <div className="flex flex-wrap items-center justify-between gap-1 text-[#5C6470] dark:text-[#9CA3AF]">
                         <span>Personal Best</span>
-                        <span className="font-mono tabular-nums font-bold text-amber-600 dark:text-amber-400">
+                        <span className="font-mono tabular-nums font-bold text-amber-600 dark:text-amber-400 text-right">
                           {hasPb
                             ? `${ex.personalRecord!.max_weight} kg × ${ex.personalRecord!.reps_at_max_weight} (1RM ${ex.personalRecord!.estimated_1rm} kg)`
                             : '—'}

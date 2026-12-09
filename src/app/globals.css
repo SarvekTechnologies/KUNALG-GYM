@@ -2,10 +2,28 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
+  html, body {
+    overflow-x: clip;
+    overscroll-behavior-y: contain;
+  }
+
   body {
     font-family: var(--font-sans), -apple-system, BlinkMacSystemFont, sans-serif;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
     -webkit-tap-highlight-color: transparent;
+  }
+
+  button, a, [role="button"], select, summary {
+    touch-action: manipulation;
+  }
+
+  /* Prevent iOS Safari zoom when focusing form inputs/selects on mobile */
+  @media (max-width: 767px) {
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+    select,
+    textarea {
+      font-size: 16px;
+    }
   }
 
   h1, h2, .font-display {
@@ -25,6 +43,10 @@
   input[type="number"] {
     -moz-appearance: textfield;
   }
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top);
 }
 
 .pb-safe {

@@ -246,7 +246,7 @@ export const ProgressAnalytics: React.FC<ProgressAnalyticsProps> = ({
           value={selectedExerciseId}
           onChange={(e) => setSelectedExerciseId(e.target.value)}
           aria-label="Select exercise for analytics"
-          className="px-4 py-2.5 rounded-xl bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] text-sm font-semibold min-h-[44px] max-w-xs"
+          className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] text-base sm:text-sm font-semibold min-h-[44px] sm:max-w-xs"
         >
           {exercises.map((ex) => (
             <option key={ex.id} value={ex.id}>
@@ -474,18 +474,18 @@ export const ProgressAnalytics: React.FC<ProgressAnalyticsProps> = ({
                         : 'hover:bg-[#F8F9FA] dark:hover:bg-[#0E1116]'
                     }`}
                   >
-                    <div>
-                      <div className="font-semibold flex items-center gap-1.5">
-                        <span>{pr.exercise_name}</span>
+                    <div className="min-w-0 flex-1">
+                      <div className="font-semibold flex items-center gap-1.5 min-w-0">
+                        <span className="truncate">{pr.exercise_name}</span>
                         {isSelected && (
-                          <Flame className="w-3.5 h-3.5 text-amber-500" />
+                          <Flame className="w-3.5 h-3.5 text-amber-500 shrink-0" />
                         )}
                       </div>
                       <div className="text-xs text-[#5C6470] dark:text-[#9CA3AF]">
                         Achieved {pr.achieved_at.slice(0, 10)}
                       </div>
                     </div>
-                    <div className="text-right font-mono tabular-nums">
+                    <div className="text-right font-mono tabular-nums shrink-0">
                       <div className="font-bold text-amber-600 dark:text-amber-400">
                         {pr.max_weight} kg × {pr.reps_at_max_weight}
                       </div>

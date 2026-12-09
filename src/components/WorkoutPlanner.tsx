@@ -611,28 +611,28 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2.5 w-full lg:w-auto">
           <button
             type="button"
             onClick={openPlanBuilder}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-lime-400 hover:bg-lime-300 text-[#0F1114] text-xs font-bold min-h-[42px] whitespace-nowrap cursor-pointer"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-lime-400 hover:bg-lime-300 text-[#0F1114] text-xs font-bold min-h-[44px] whitespace-nowrap cursor-pointer"
           >
             <CalendarCog className="w-4 h-4" />
             <span>Set Custom Plan</span>
           </button>
 
-          <div className="flex items-center gap-1 p-1 bg-[#E9ECEF] dark:bg-[#171A1F] border border-[#E2E5E9] dark:border-[#2A2F38] rounded-xl">
+          <div className="grid grid-cols-3 sm:inline-flex items-center gap-1 p-1 bg-[#E9ECEF] dark:bg-[#171A1F] border border-[#E2E5E9] dark:border-[#2A2F38] rounded-xl w-full sm:w-auto">
             {(
               [
-                ['weekly', 'Weekly (7 Days)'],
+                ['weekly', 'Weekly'],
                 ['monthly', 'Monthly'],
-                ['custom', 'Custom Range'],
+                ['custom', 'Custom'],
               ] as const
             ).map(([key, label]) => (
               <button
                 key={key}
                 onClick={() => setViewMode(key)}
-                className={`px-3 py-2 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer ${
+                className={`px-2.5 sm:px-3 py-2 rounded-lg text-xs font-semibold min-h-[40px] whitespace-nowrap cursor-pointer ${
                   viewMode === key
                     ? 'bg-white dark:bg-[#242933] text-[#111315] dark:text-white shadow-sm'
                     : 'text-[#5C6470] dark:text-[#9CA3AF]'
@@ -674,7 +674,7 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({
       </div>
 
       {/* Period Navigator */}
-      <div className="bg-white dark:bg-[#171A1F] border border-[#E2E5E9] dark:border-[#2A2F38] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="bg-white dark:bg-[#171A1F] border border-[#E2E5E9] dark:border-[#2A2F38] rounded-2xl p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
         {viewMode === 'weekly' && (
           <>
             <button
@@ -683,12 +683,12 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({
                 const prev = addIsoDays(weekAnchor, -7);
                 setWeekAnchor(prev < todayDate ? todayDate : prev);
               }}
-              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#F8F9FA] dark:bg-[#111317] text-xs font-medium min-h-[40px] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-2 rounded-xl bg-[#F8F9FA] dark:bg-[#111317] text-xs font-medium min-h-[40px] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             >
-              <ChevronLeft className="w-4 h-4" /> Previous Week
+              <ChevronLeft className="w-4 h-4" /> <span className="sm:hidden">Prev</span><span className="hidden sm:inline">Previous Week</span>
             </button>
-            <div className="flex items-center gap-3">
-              <span className="text-sm font-semibold">
+            <div className="flex items-center gap-2">
+              <span className="text-xs sm:text-sm font-semibold font-mono tabular-nums">
                 {visibleDates[0]} to {visibleDates[visibleDates.length - 1]}
               </span>
               {!visibleDates.includes(todayDate) && (
@@ -702,15 +702,15 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({
             </div>
             <button
               onClick={() => setWeekAnchor(addIsoDays(weekAnchor < todayDate ? todayDate : weekAnchor, 7))}
-              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#F8F9FA] dark:bg-[#111317] text-xs font-medium min-h-[40px] cursor-pointer"
+              className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-2 rounded-xl bg-[#F8F9FA] dark:bg-[#111317] text-xs font-medium min-h-[40px] cursor-pointer"
             >
-              Next Week <ChevronRight className="w-4 h-4" />
+              <span className="sm:hidden">Next</span><span className="hidden sm:inline">Next Week</span> <ChevronRight className="w-4 h-4" />
             </button>
           </>
         )}
 
         {viewMode === 'monthly' && (
-          <div className="flex items-center justify-between w-full">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 w-full">
             <span className="text-sm font-semibold flex items-center gap-2">
               <Calendar className="w-4 h-4 text-lime-500" />
               Select Month
@@ -723,13 +723,13 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({
                 const minMonth = todayDate.slice(0, 7);
                 setMonthAnchor(e.target.value < minMonth ? minMonth : e.target.value);
               }}
-              className="px-3 py-2 rounded-xl bg-[#F8F9FA] dark:bg-[#111317] border border-[#E2E5E9] dark:border-[#2A2F38] text-xs min-h-[40px]"
+              className="w-full sm:w-auto px-3 py-2 rounded-xl bg-[#F8F9FA] dark:bg-[#111317] border border-[#E2E5E9] dark:border-[#2A2F38] text-xs min-h-[42px]"
             />
           </div>
         )}
 
         {viewMode === 'custom' && (
-          <div className="flex flex-wrap items-center gap-3 w-full">
+          <div className="grid grid-cols-1 sm:flex sm:flex-wrap sm:items-center gap-2.5 w-full">
             <span className="text-xs font-medium text-[#5C6470] dark:text-[#9CA3AF]">Date Range:</span>
             <input
               type="date"
@@ -740,9 +740,9 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({
                 setCustomStart(nextStart);
                 if (customEnd < nextStart) setCustomEnd(nextStart);
               }}
-              className="px-3 py-2 rounded-xl bg-[#F8F9FA] dark:bg-[#111317] border border-[#E2E5E9] dark:border-[#2A2F38] text-xs min-h-[40px]"
+              className="w-full sm:w-auto px-3 py-2 rounded-xl bg-[#F8F9FA] dark:bg-[#111317] border border-[#E2E5E9] dark:border-[#2A2F38] text-xs min-h-[42px]"
             />
-            <span className="text-xs">to</span>
+            <span className="text-xs text-center hidden sm:inline">to</span>
             <input
               type="date"
               value={customEnd < (customStart < todayDate ? todayDate : customStart) ? (customStart < todayDate ? todayDate : customStart) : customEnd}
@@ -751,7 +751,7 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({
                 const minAllowed = customStart < todayDate ? todayDate : customStart;
                 setCustomEnd(e.target.value < minAllowed ? minAllowed : e.target.value);
               }}
-              className="px-3 py-2 rounded-xl bg-[#F8F9FA] dark:bg-[#111317] border border-[#E2E5E9] dark:border-[#2A2F38] text-xs min-h-[40px]"
+              className="w-full sm:w-auto px-3 py-2 rounded-xl bg-[#F8F9FA] dark:bg-[#111317] border border-[#E2E5E9] dark:border-[#2A2F38] text-xs min-h-[42px]"
             />
           </div>
         )}
@@ -858,7 +858,7 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({
                             <div className="flex items-center gap-1.5">
                               <button
                                 onClick={() => onStartScheduledWorkout(item)}
-                                className="flex-1 inline-flex items-center justify-center gap-1 py-1.5 rounded-lg bg-lime-400/20 hover:bg-lime-400 text-lime-800 dark:text-lime-300 hover:text-[#0F1114] text-[11px] font-semibold transition-colors cursor-pointer"
+                                className="flex-1 inline-flex items-center justify-center gap-1 py-2 rounded-lg bg-lime-400/20 hover:bg-lime-400 text-lime-800 dark:text-lime-300 hover:text-[#0F1114] text-xs font-semibold min-h-[38px] transition-colors cursor-pointer"
                               >
                                 <Play className="w-3 h-3 fill-current" />
                                 <span>Start</span>
@@ -868,7 +868,7 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({
                                 disabled={busyAction}
                                 title="Mark Absent & Shift Planner +1 Day"
                                 onClick={() => handleMarkAbsentAndShift(item.scheduled_date, item.id)}
-                                className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 text-[11px] font-semibold transition-colors cursor-pointer"
+                                className="inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 text-xs font-semibold min-h-[38px] transition-colors cursor-pointer"
                               >
                                 <SkipForward className="w-3 h-3" />
                                 <span>Absent</span>
@@ -881,7 +881,7 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({
                               type="button"
                               disabled={busyAction}
                               onClick={() => handleUndoAbsent(item.scheduled_date, item.id)}
-                              className="w-full inline-flex items-center justify-center gap-1 py-1.5 rounded-lg bg-[#E9ECEF] dark:bg-[#222730] hover:bg-[#DDE2E7] dark:hover:bg-[#2C323E] text-[11px] font-semibold text-[#111315] dark:text-white cursor-pointer"
+                              className="w-full inline-flex items-center justify-center gap-1 py-2 rounded-lg bg-[#E9ECEF] dark:bg-[#222730] hover:bg-[#DDE2E7] dark:hover:bg-[#2C323E] text-xs font-semibold text-[#111315] dark:text-white min-h-[38px] cursor-pointer"
                             >
                               <RotateCcw className="w-3 h-3" />
                               <span>Undo Absent</span>
@@ -895,7 +895,7 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({
 
                 <button
                   onClick={() => openCreateForDate(dateStr)}
-                  className="mt-3 w-full inline-flex items-center justify-center gap-1 py-2 rounded-xl border border-dashed border-[#D1D5DB] dark:border-[#2E3440] text-xs font-medium text-[#5C6470] dark:text-[#9CA3AF] hover:border-lime-400 hover:text-lime-600 dark:hover:text-lime-400 min-h-[36px] cursor-pointer"
+                  className="mt-3 w-full inline-flex items-center justify-center gap-1 py-2 rounded-xl border border-dashed border-[#D1D5DB] dark:border-[#2E3440] text-xs font-medium text-[#5C6470] dark:text-[#9CA3AF] hover:border-lime-400 hover:text-lime-600 dark:hover:text-lime-400 min-h-[40px] cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>{dayItems.some((i) => i.status === 'planned' || i.status === 'rest') ? 'Edit Plan' : 'Plan'}</span>
@@ -911,7 +911,7 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
           <form
             onSubmit={handleSavePlanBuilder}
-            className="w-full max-w-3xl max-h-[92vh] bg-white dark:bg-[#171A1F] border border-[#E2E5E9] dark:border-[#2A2F38] rounded-2xl flex flex-col overflow-hidden"
+            className="w-full max-w-3xl max-h-[92dvh] bg-white dark:bg-[#171A1F] border border-[#E2E5E9] dark:border-[#2A2F38] rounded-2xl flex flex-col overflow-hidden"
           >
             {/* Sticky Header */}
             <div className="px-5 py-4 border-b border-[#E2E5E9] dark:border-[#242932] flex items-center justify-between gap-3">
@@ -1577,10 +1577,10 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({
 
       {/* MODAL 2: Single Day Plan / Exercise Customization */}
       {modalDate && (
-        <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
           <form
             onSubmit={handleSaveSinglePlan}
-            className="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-white dark:bg-[#171A1F] border border-[#E2E5E9] dark:border-[#2A2F38] rounded-2xl p-6 space-y-4"
+            className="w-full max-w-lg max-h-[90dvh] overflow-y-auto bg-white dark:bg-[#171A1F] border border-[#E2E5E9] dark:border-[#2A2F38] rounded-2xl p-4 sm:p-6 space-y-4"
           >
             <div className="flex items-center justify-between">
               <div>

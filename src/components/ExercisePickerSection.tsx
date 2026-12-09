@@ -153,7 +153,7 @@ export const ExercisePickerSection: React.FC<ExercisePickerSectionProps> = ({
                   onClick={() => moveExercise(idx, -1)}
                   disabled={idx === 0}
                   aria-label={`Move ${ex.name} up`}
-                  className="p-1 text-[#9CA3AF] hover:text-[#111315] dark:hover:text-white disabled:opacity-30 cursor-pointer"
+                  className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-[#9CA3AF] hover:text-[#111315] dark:hover:text-white disabled:opacity-30 cursor-pointer"
                 >
                   <ArrowUp className="w-3.5 h-3.5" />
                 </button>
@@ -162,7 +162,7 @@ export const ExercisePickerSection: React.FC<ExercisePickerSectionProps> = ({
                   onClick={() => moveExercise(idx, 1)}
                   disabled={idx === selectedExercises.length - 1}
                   aria-label={`Move ${ex.name} down`}
-                  className="p-1 text-[#9CA3AF] hover:text-[#111315] dark:hover:text-white disabled:opacity-30 cursor-pointer"
+                  className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-[#9CA3AF] hover:text-[#111315] dark:hover:text-white disabled:opacity-30 cursor-pointer"
                 >
                   <ArrowDown className="w-3.5 h-3.5" />
                 </button>
@@ -170,7 +170,7 @@ export const ExercisePickerSection: React.FC<ExercisePickerSectionProps> = ({
                   type="button"
                   onClick={() => toggleExercise(ex.id)}
                   aria-label={`Remove ${ex.name}`}
-                  className="p-1 text-[#9CA3AF] hover:text-red-500 cursor-pointer"
+                  className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-[#9CA3AF] hover:text-red-500 cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -187,24 +187,24 @@ export const ExercisePickerSection: React.FC<ExercisePickerSectionProps> = ({
       {/* Expandable Searchable Library + Custom Exercise Creator */}
       {pickerOpen && (
         <div className="p-3 rounded-xl bg-[#F8F9FA] dark:bg-[#111317] border border-[#E2E5E9] dark:border-[#2A2F38] space-y-2.5">
-          <div className="flex items-center gap-2 bg-white dark:bg-[#0F1114] border border-[#E2E5E9] dark:border-[#2A2F38] rounded-lg px-2.5 py-1.5">
+          <div className="flex items-center gap-2 bg-white dark:bg-[#0F1114] border border-[#E2E5E9] dark:border-[#2A2F38] rounded-lg px-2.5 min-h-[42px]">
             <Search className="w-3.5 h-3.5 text-[#9CA3AF] shrink-0" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search exercises (e.g. Bench, Tricep, Fly)..."
-              className="w-full bg-transparent text-xs text-[#111315] dark:text-white focus:outline-none"
+              placeholder="Search exercises..."
+              className="w-full min-w-0 bg-transparent text-base sm:text-xs text-[#111315] dark:text-white focus:outline-none"
             />
           </div>
 
-          <div className="flex flex-wrap gap-1">
+          <div className="flex flex-wrap gap-1.5">
             {['All', ...MUSCLE_GROUPS].map((m) => (
               <button
                 key={m}
                 type="button"
                 onClick={() => setMuscleFilter(m)}
-                className={`px-2 py-1 rounded-md text-[10px] font-semibold cursor-pointer ${
+                className={`px-2.5 py-1.5 rounded-md text-[11px] font-semibold cursor-pointer ${
                   muscleFilter === m
                     ? 'bg-lime-400 text-[#0F1114]'
                     : 'bg-white dark:bg-[#171A1F] text-[#5C6470] dark:text-[#9CA3AF] border border-[#E2E5E9] dark:border-[#242932]'
@@ -215,7 +215,7 @@ export const ExercisePickerSection: React.FC<ExercisePickerSectionProps> = ({
             ))}
           </div>
 
-          <div className="max-h-48 overflow-y-auto divide-y divide-[#E2E5E9] dark:divide-[#242932] rounded-lg bg-white dark:bg-[#0F1114] border border-[#E2E5E9] dark:border-[#242932]">
+          <div className="max-h-52 overflow-y-auto divide-y divide-[#E2E5E9] dark:divide-[#242932] rounded-lg bg-white dark:bg-[#0F1114] border border-[#E2E5E9] dark:border-[#242932]">
             {filteredExercises.map((ex) => {
               const isSelected = selectedIds.includes(ex.id);
               return (
@@ -223,7 +223,7 @@ export const ExercisePickerSection: React.FC<ExercisePickerSectionProps> = ({
                   key={ex.id}
                   type="button"
                   onClick={() => toggleExercise(ex.id)}
-                  className={`w-full px-3 py-2 flex items-center justify-between gap-2 text-left text-xs transition-colors cursor-pointer ${
+                  className={`w-full px-3 py-2.5 min-h-[44px] flex items-center justify-between gap-2 text-left text-xs transition-colors cursor-pointer ${
                     isSelected
                       ? 'bg-lime-400/10 text-[#111315] dark:text-white'
                       : 'hover:bg-[#F8F9FA] dark:hover:bg-[#171A1F]'

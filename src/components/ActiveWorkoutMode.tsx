@@ -838,22 +838,34 @@ export const ActiveWorkoutMode: React.FC<ActiveWorkoutModeProps> = ({
     [session.exercises]
   );
 
+  const stepWeight = (
+    exerciseId: string,
+    setItem: ExerciseSet,
+    delta: number,
+    prevMatching?: ExerciseSet
+  ) => {
+    const base = setItem.weight ?? prevMatching?.weight ?? 0;
+    const nextWeight = Math.max(0, Math.round((base + delta) * 100) / 100);
+    handleUpdateSet(exerciseId, setItem.id, { weight: nextWeight });
+  };
+
   const restPct = restTotal > 0 ? Math.max(0, Math.min(100, (restRemaining / restTotal) * 100)) : 0;
 
   return (
-    <div className="min-h-screen bg-[#F8F9FA] dark:bg-[#0B0D10] text-[#111315] dark:text-[#F4F5F6] pb-24">
+    <div className="min-h-screen overflow-x-clip bg-[#F8F9FA] dark:bg-[#0B0D10] text-[#111315] dark:text-[#F4F5F6] pb-20 sm:pb-24">
       {/* Focused Sticky Top Bar */}
-      <header className="sticky top-0 z-30 bg-white/95 dark:bg-[#111419]/95 backdrop-blur-md border-b border-[#E2E5E9] dark:border-[#232832]">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
+      <header className="sticky top-0 z-30 pt-safe bg-white/95 dark:bg-[#111419]/95 backdrop-blur-md border-b border-[#E2E5E9] dark:border-[#232832]">
+        <div className="max-w-6xl mx-auto px-3 sm:px-6 py-2.5 sm:py-0 sm:h-16 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <button
               onClick={handleMinimize}
               title="Minimize and keep workout active"
-              className="p-2 rounded-xl bg-[#F1F3F5] dark:bg-[#1C2129] hover:bg-[#E2E5E9] dark:hover:bg-[#252B36] text-[#111315] dark:text-white min-h-[40px] min-w-[40px] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+              aria-label="Minimize workout"
+              className="p-2 rounded-xl bg-[#F1F3F5] dark:bg-[#1C2129] hover:bg-[#E2E5E9] dark:hover:bg-[#252B36] text-[#111315] dark:text-white min-h-[42px] min-w-[42px] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
             >
               <Minimize2 className="w-4 h-4" />
             </button>
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <input
                 type="text"
                 value={dayNameDraft}
@@ -862,14 +874,14 @@ export const ActiveWorkoutMode: React.FC<ActiveWorkoutModeProps> = ({
                   scheduleSessionMetaSave(e.target.value, sessionNotes);
                 }}
                 aria-label="Workout session title"
-                className="font-display text-lg sm:text-xl font-bold bg-transparent text-[#111315] dark:text-white truncate focus:outline-none focus:underline max-w-[180px] sm:max-w-xs"
+                className="w-full font-display text-lg sm:text-xl font-bold bg-transparent text-[#111315] dark:text-white truncate focus:outline-none focus:underline sm:max-w-xs"
               />
-              <div className="flex items-center gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs">
                 <button
                   type="button"
                   onClick={() => setTimerPaused((p) => !p)}
                   title={timerPaused ? 'Resume timer' : 'Pause timer'}
-                  className="inline-flex items-center gap-1 font-mono tabular-nums text-lime-700 dark:text-lime-400 hover:underline cursor-pointer"
+                  className="inline-flex items-center gap-1 font-mono tabular-nums text-lime-700 dark:text-lime-400 hover:underline min-h-[28px] cursor-pointer whitespace-nowrap"
                 >
                   {timerPaused ? <Play className="w-3 h-3 fill-current" /> : <Clock className="w-3 h-3" />}
                   <span>{formatTimer(elapsedSeconds)}</span>
@@ -881,13 +893,13 @@ export const ActiveWorkoutMode: React.FC<ActiveWorkoutModeProps> = ({
                     setDurationMinutesDraft(Math.max(1, Math.round(elapsedSeconds / 60)));
                     setEditingDuration(true);
                   }}
-                  className="text-[11px] text-[#9CA3AF] hover:text-[#111315] dark:hover:text-white cursor-pointer"
+                  className="text-[11px] font-medium text-[#5C6470] dark:text-[#9CA3AF] hover:text-[#111315] dark:hover:text-white whitespace-nowrap min-h-[28px] px-1 cursor-pointer"
                 >
                   Edit time
                 </button>
                 <span className="text-[#4B5563] hidden sm:inline">·</span>
                 <span
-                  className={`hidden sm:inline-flex items-center gap-1 font-medium ${
+                  className={`inline-flex items-center gap-1 font-medium whitespace-nowrap ${
                     saveStatus === 'error'
                       ? 'text-red-500'
                       : saveStatus === 'saving'
@@ -915,29 +927,29 @@ export const ActiveWorkoutMode: React.FC<ActiveWorkoutModeProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center justify-end gap-2 shrink-0">
             <button
               onClick={() => setConfirmDiscard(true)}
-              className="px-3 py-2 rounded-xl text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-500/10 min-h-[40px] whitespace-nowrap cursor-pointer"
+              className="px-3.5 py-2 rounded-xl text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-500/10 min-h-[40px] whitespace-nowrap cursor-pointer"
             >
               Discard
             </button>
             <button
               onClick={handleFinishWorkout}
               disabled={finishing}
-              className="inline-flex items-center gap-1.5 bg-lime-400 hover:bg-lime-300 text-[#0B0D10] font-bold text-xs sm:text-sm px-4 py-2.5 rounded-xl transition-colors min-h-[42px] whitespace-nowrap cursor-pointer disabled:opacity-60 shadow-sm shadow-lime-400/20"
+              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 bg-lime-400 hover:bg-lime-300 text-[#0B0D10] font-bold text-xs sm:text-sm px-4 py-2 rounded-xl transition-colors min-h-[42px] whitespace-nowrap cursor-pointer disabled:opacity-60 shadow-sm shadow-lime-400/20"
             >
-              <CheckCircle2 className="w-4 h-4" />
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
               <span>{finishing ? 'Saving...' : 'Finish Workout'}</span>
             </button>
           </div>
         </div>
       </header>
 
-      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-5 space-y-5">
+      <main className="max-w-6xl mx-auto px-3 sm:px-6 py-4 sm:py-5 space-y-4 sm:space-y-5">
         {/* Exercise Switcher + Rest Timer Strip */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="flex items-center gap-2 overflow-x-auto pb-1">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 min-w-0">
+          <div className="flex items-center gap-2 max-w-full overflow-x-auto pb-1">
             {session.exercises.map((ex, idx) => {
               const validCount = ex.sets.filter(isValidPerformanceSet).length;
               const allDone = ex.sets.length > 0 && validCount === ex.sets.length;
@@ -980,8 +992,8 @@ export const ActiveWorkoutMode: React.FC<ActiveWorkoutModeProps> = ({
           </div>
 
           {/* Built-in Rest Timer */}
-          <div className="bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] rounded-xl px-3 py-1.5 shrink-0 space-y-1">
-            <div className="flex items-center gap-1.5">
+          <div className="bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] rounded-xl px-3 py-2 shrink-0 space-y-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-xs text-[#5C6470] dark:text-[#9CA3AF]">Rest:</span>
               <span className="font-mono tabular-nums text-sm font-bold text-[#111315] dark:text-white min-w-[46px]">
                 {formatTimer(restRemaining)}
@@ -990,7 +1002,7 @@ export const ActiveWorkoutMode: React.FC<ActiveWorkoutModeProps> = ({
                 <button
                   key={sec}
                   onClick={() => startRest(sec)}
-                  className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition-colors min-h-[30px] cursor-pointer ${
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors min-h-[38px] min-w-[42px] cursor-pointer ${
                     restRunning && restTotal === sec
                       ? 'bg-lime-400 text-[#0B0D10]'
                       : 'bg-[#F1F3F5] dark:bg-[#1E242E] hover:bg-lime-400 hover:text-[#0B0D10]'
@@ -1004,7 +1016,7 @@ export const ActiveWorkoutMode: React.FC<ActiveWorkoutModeProps> = ({
                   <button
                     onClick={() => setRestRunning(!restRunning)}
                     aria-label={restRunning ? 'Pause rest timer' : 'Resume rest timer'}
-                    className="p-1.5 rounded-lg text-[#5C6470] dark:text-[#D1D5DB] hover:text-white min-h-[30px] min-w-[30px] flex items-center justify-center cursor-pointer"
+                    className="p-2 rounded-lg text-[#5C6470] dark:text-[#D1D5DB] hover:text-white min-h-[38px] min-w-[38px] flex items-center justify-center cursor-pointer"
                   >
                     {restRunning ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
                   </button>
@@ -1014,7 +1026,7 @@ export const ActiveWorkoutMode: React.FC<ActiveWorkoutModeProps> = ({
                       setRestRemaining(0);
                     }}
                     aria-label="Reset rest timer"
-                    className="p-1.5 rounded-lg text-[#5C6470] dark:text-[#D1D5DB] hover:text-white min-h-[30px] min-w-[30px] flex items-center justify-center cursor-pointer"
+                    className="p-2 rounded-lg text-[#5C6470] dark:text-[#D1D5DB] hover:text-white min-h-[38px] min-w-[38px] flex items-center justify-center cursor-pointer"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
                   </button>
@@ -1164,29 +1176,29 @@ export const ActiveWorkoutMode: React.FC<ActiveWorkoutModeProps> = ({
               </section>
 
               {/* CURRENT SESSION (Interactive Set Entry) */}
-              <section className="lg:col-span-7 bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] rounded-2xl p-5 space-y-4">
+              <section className="lg:col-span-7 bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] rounded-2xl p-4 sm:p-5 space-y-4">
                 <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#E2E5E9] dark:border-[#212630]">
                   <div className="text-xs font-bold tracking-wider uppercase text-lime-700 dark:text-lime-400">
                     Current Session · Live Logging
                   </div>
                   <button
                     onClick={() => handleAddSet(currentExercise.id)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-lime-400 hover:bg-lime-300 text-[#0B0D10] text-xs font-bold min-h-[36px] cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-lime-400 hover:bg-lime-300 text-[#0B0D10] text-xs font-bold min-h-[40px] whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>Add Set</span>
                   </button>
                 </div>
 
-                {/* Column Header */}
-                <div className="grid grid-cols-12 gap-2 px-1 text-[11px] font-semibold text-[#5C6470] dark:text-[#9CA3AF]">
-                  <div className="col-span-2">Set</div>
-                  <div className="col-span-4">Weight (kg)</div>
-                  <div className="col-span-3">Reps</div>
-                  <div className="col-span-3 text-right">Done / Del</div>
+                {/* Desktop Column Header */}
+                <div className="hidden sm:grid sm:grid-cols-[76px_minmax(0,1fr)_minmax(0,1fr)_auto] gap-2.5 px-1 text-[11px] font-semibold text-[#5C6470] dark:text-[#9CA3AF]">
+                  <div>Set</div>
+                  <div>Weight (kg)</div>
+                  <div>Reps</div>
+                  <div className="text-right min-w-[92px]">Done / Del</div>
                 </div>
 
-                <div className="space-y-2.5">
+                <div className="space-y-3 sm:space-y-2.5">
                   {currentExercise.sets.map((st, idx) => {
                     const prevMatching =
                       currentExercise.previousSession?.sets[idx] ||
@@ -1197,7 +1209,7 @@ export const ActiveWorkoutMode: React.FC<ActiveWorkoutModeProps> = ({
                     return (
                       <div
                         key={st.id}
-                        className={`p-2.5 rounded-xl border transition-all ${
+                        className={`p-3 sm:p-2.5 rounded-xl border transition-all space-y-2.5 sm:space-y-0 ${
                           isLivePr
                             ? 'bg-amber-500/10 border-amber-500/50 shadow-sm shadow-amber-500/10'
                             : st.completed
@@ -1205,73 +1217,109 @@ export const ActiveWorkoutMode: React.FC<ActiveWorkoutModeProps> = ({
                               : 'bg-[#F8F9FA] dark:bg-[#0E1116] border-[#E2E5E9] dark:border-[#212630]'
                         }`}
                       >
-                        <div className="grid grid-cols-12 gap-2 items-center">
-                          <div className="col-span-2 flex items-center gap-1">
-                            <span className="font-mono tabular-nums text-sm font-bold pl-1">
-                              {st.set_number}
-                            </span>
-                            <div className="flex flex-col">
+                        <div className="grid grid-cols-2 sm:grid-cols-[76px_minmax(0,1fr)_minmax(0,1fr)_auto] gap-2.5 items-center">
+                          {/* Set # & Reorder (spans full width header row on mobile) */}
+                          <div className="col-span-2 sm:col-span-1 flex items-center justify-between sm:justify-start gap-2">
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-mono tabular-nums text-xs sm:text-sm font-bold px-2 sm:px-0 py-1 sm:py-0 rounded-md bg-[#E9ECEF] dark:bg-[#1C2129] sm:bg-transparent">
+                                <span className="sm:hidden">Set </span>
+                                {st.set_number}
+                              </span>
+                              <div className="flex sm:flex-col items-center gap-1 sm:gap-0">
+                                <button
+                                  type="button"
+                                  onClick={() => handleReorderSet(currentExercise.id, idx, idx - 1)}
+                                  disabled={idx === 0}
+                                  aria-label="Move set up"
+                                  className="min-h-[36px] min-w-[36px] sm:min-h-[18px] sm:min-w-[18px] rounded-lg sm:rounded flex items-center justify-center bg-white dark:bg-[#171B22] sm:bg-transparent border sm:border-0 border-[#E2E5E9] dark:border-[#252B36] text-[#9CA3AF] hover:text-white disabled:opacity-25 cursor-pointer"
+                                >
+                                  <ArrowUp className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleReorderSet(currentExercise.id, idx, idx + 1)}
+                                  disabled={idx === currentExercise.sets.length - 1}
+                                  aria-label="Move set down"
+                                  className="min-h-[36px] min-w-[36px] sm:min-h-[18px] sm:min-w-[18px] rounded-lg sm:rounded flex items-center justify-center bg-white dark:bg-[#171B22] sm:bg-transparent border sm:border-0 border-[#E2E5E9] dark:border-[#252B36] text-[#9CA3AF] hover:text-white disabled:opacity-25 cursor-pointer"
+                                >
+                                  <ArrowDown className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
+                                </button>
+                              </div>
+                            </div>
+
+                            {/* Mobile-inline Done / Del actions in set top bar (no input overlap!) */}
+                            <div className="flex sm:hidden items-center gap-1.5 shrink-0">
                               <button
                                 type="button"
-                                onClick={() => handleReorderSet(currentExercise.id, idx, idx - 1)}
-                                disabled={idx === 0}
-                                aria-label="Move set up"
-                                className="text-[#9CA3AF] hover:text-white disabled:opacity-25 cursor-pointer"
+                                onClick={() =>
+                                  handleUpdateSet(
+                                    currentExercise.id,
+                                    st.id,
+                                    { completed: st.completed !== 1 },
+                                    true
+                                  )
+                                }
+                                aria-label={`Mark set ${st.set_number} complete`}
+                                className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold min-h-[40px] transition-colors cursor-pointer ${
+                                  st.completed
+                                    ? 'bg-lime-400 text-[#0B0D10]'
+                                    : 'bg-white dark:bg-[#1C2129] border border-[#E2E5E9] dark:border-[#2E3440] text-[#5C6470] dark:text-[#D1D5DB]'
+                                }`}
                               >
-                                <ArrowUp className="w-3 h-3" />
+                                <Check className="w-3.5 h-3.5" />
+                                <span>{st.completed ? 'Done' : 'Check'}</span>
                               </button>
                               <button
                                 type="button"
-                                onClick={() => handleReorderSet(currentExercise.id, idx, idx + 1)}
-                                disabled={idx === currentExercise.sets.length - 1}
-                                aria-label="Move set down"
-                                className="text-[#9CA3AF] hover:text-white disabled:opacity-25 cursor-pointer"
+                                onClick={() => handleDeleteSet(currentExercise.id, st.id)}
+                                aria-label={`Delete set ${st.set_number}`}
+                                className="p-2 rounded-lg text-[#9CA3AF] hover:text-red-500 hover:bg-red-500/10 min-h-[40px] min-w-[40px] flex items-center justify-center cursor-pointer"
                               >
-                                <ArrowDown className="w-3 h-3" />
+                                <Trash2 className="w-4 h-4" />
                               </button>
                             </div>
                           </div>
 
-                          <div className="col-span-4 flex items-center gap-1">
-                            <button
-                              type="button"
-                              aria-label="Decrease weight by 2.5 kg"
-                              onClick={() => {
-                                const base = st.weight ?? prevMatching?.weight ?? 0;
-                                handleUpdateSet(currentExercise.id, st.id, {
-                                  weight: Math.max(0, Math.round((base - 2.5) * 100) / 100),
-                                });
-                              }}
-                              className="hidden sm:flex p-1.5 rounded-lg bg-[#E9ECEF] dark:bg-[#1C2129] hover:bg-[#DDE2E7] dark:hover:bg-[#28303C] text-[#5C6470] dark:text-[#D1D5DB] cursor-pointer"
-                            >
-                              <Minus className="w-3 h-3" />
-                            </button>
-                            <SmartNumberInput
-                              value={st.weight}
-                              allowDecimal={true}
-                              placeholder={prevMatching?.weight != null ? String(prevMatching.weight) : 'kg'}
-                              ariaLabel={`Set ${st.set_number} weight in kg`}
-                              onChangeValue={(val) =>
-                                handleUpdateSet(currentExercise.id, st.id, { weight: val })
-                              }
-                              className="w-full px-2.5 py-2 rounded-lg bg-white dark:bg-[#171B22] border border-[#E2E5E9] dark:border-[#2B323F] font-mono tabular-nums text-sm font-semibold text-[#111315] dark:text-white focus:outline-none focus:border-lime-400 min-h-[42px] text-center"
-                            />
-                            <button
-                              type="button"
-                              aria-label="Increase weight by 2.5 kg"
-                              onClick={() => {
-                                const base = st.weight ?? prevMatching?.weight ?? 0;
-                                handleUpdateSet(currentExercise.id, st.id, {
-                                  weight: Math.round((base + 2.5) * 100) / 100,
-                                });
-                              }}
-                              className="hidden sm:flex p-1.5 rounded-lg bg-[#E9ECEF] dark:bg-[#1C2129] hover:bg-[#DDE2E7] dark:hover:bg-[#28303C] text-[#5C6470] dark:text-[#D1D5DB] cursor-pointer"
-                            >
-                              <Plus className="w-3 h-3" />
-                            </button>
+                          {/* Weight Input (col 1 of 2 on mobile) */}
+                          <div className="min-w-0 space-y-1 sm:space-y-0">
+                            <span className="block sm:hidden text-[11px] font-medium text-[#5C6470] dark:text-[#9CA3AF]">
+                              Weight (kg)
+                            </span>
+                            <div className="flex items-center gap-1 min-w-0">
+                              <button
+                                type="button"
+                                aria-label="Decrease weight by 2.5 kg"
+                                onClick={() => stepWeight(currentExercise.id, st, -2.5, prevMatching)}
+                                className="flex p-2 sm:p-1.5 rounded-lg bg-[#E9ECEF] dark:bg-[#1C2129] hover:bg-[#DDE2E7] dark:hover:bg-[#28303C] text-[#5C6470] dark:text-[#D1D5DB] min-h-[42px] min-w-[34px] sm:min-h-[34px] sm:min-w-[28px] items-center justify-center shrink-0 cursor-pointer"
+                              >
+                                <Minus className="w-3 h-3" />
+                              </button>
+                              <SmartNumberInput
+                                value={st.weight}
+                                allowDecimal={true}
+                                placeholder={prevMatching?.weight != null ? String(prevMatching.weight) : 'kg'}
+                                ariaLabel={`Set ${st.set_number} weight in kg`}
+                                onChangeValue={(val) =>
+                                  handleUpdateSet(currentExercise.id, st.id, { weight: val })
+                                }
+                                className="min-w-0 flex-1 px-2 py-2 rounded-lg bg-white dark:bg-[#171B22] border border-[#E2E5E9] dark:border-[#2B323F] font-mono tabular-nums text-base sm:text-sm font-semibold text-[#111315] dark:text-white focus:outline-none focus:border-lime-400 min-h-[42px] text-center"
+                              />
+                              <button
+                                type="button"
+                                aria-label="Increase weight by 2.5 kg"
+                                onClick={() => stepWeight(currentExercise.id, st, 2.5, prevMatching)}
+                                className="flex p-2 sm:p-1.5 rounded-lg bg-[#E9ECEF] dark:bg-[#1C2129] hover:bg-[#DDE2E7] dark:hover:bg-[#28303C] text-[#5C6470] dark:text-[#D1D5DB] min-h-[42px] min-w-[34px] sm:min-h-[34px] sm:min-w-[28px] items-center justify-center shrink-0 cursor-pointer"
+                              >
+                                <Plus className="w-3 h-3" />
+                              </button>
+                            </div>
                           </div>
 
-                          <div className="col-span-3">
+                          {/* Reps Input (col 2 of 2 on mobile) */}
+                          <div className="min-w-0 space-y-1 sm:space-y-0">
+                            <span className="block sm:hidden text-[11px] font-medium text-[#5C6470] dark:text-[#9CA3AF]">
+                              Reps
+                            </span>
                             <SmartNumberInput
                               value={st.reps}
                               allowDecimal={false}
@@ -1280,11 +1328,12 @@ export const ActiveWorkoutMode: React.FC<ActiveWorkoutModeProps> = ({
                               onChangeValue={(val) =>
                                 handleUpdateSet(currentExercise.id, st.id, { reps: val })
                               }
-                              className="w-full px-2.5 py-2 rounded-lg bg-white dark:bg-[#171B22] border border-[#E2E5E9] dark:border-[#2B323F] font-mono tabular-nums text-sm font-semibold text-[#111315] dark:text-white focus:outline-none focus:border-lime-400 min-h-[42px] text-center"
+                              className="w-full min-w-0 px-2.5 py-2 rounded-lg bg-white dark:bg-[#171B22] border border-[#E2E5E9] dark:border-[#2B323F] font-mono tabular-nums text-base sm:text-sm font-semibold text-[#111315] dark:text-white focus:outline-none focus:border-lime-400 min-h-[42px] text-center"
                             />
                           </div>
 
-                          <div className="col-span-3 flex items-center justify-end gap-1">
+                          {/* Desktop Done / Delete buttons */}
+                          <div className="hidden sm:flex items-center justify-end gap-1.5 shrink-0 min-w-[92px]">
                             <button
                               type="button"
                               onClick={() =>
@@ -1296,7 +1345,7 @@ export const ActiveWorkoutMode: React.FC<ActiveWorkoutModeProps> = ({
                                 )
                               }
                               aria-label={`Mark set ${st.set_number} complete`}
-                              className={`p-2 rounded-lg min-h-[40px] min-w-[40px] flex items-center justify-center transition-colors cursor-pointer ${
+                              className={`p-2 rounded-lg min-h-[42px] min-w-[42px] flex items-center justify-center transition-colors cursor-pointer ${
                                 st.completed
                                   ? 'bg-lime-400 text-[#0B0D10]'
                                   : 'bg-white dark:bg-[#1C2129] border border-[#E2E5E9] dark:border-[#2E3440] text-[#5C6470] dark:text-[#9CA3AF] hover:border-lime-400'
@@ -1308,7 +1357,7 @@ export const ActiveWorkoutMode: React.FC<ActiveWorkoutModeProps> = ({
                               type="button"
                               onClick={() => handleDeleteSet(currentExercise.id, st.id)}
                               aria-label={`Delete set ${st.set_number}`}
-                              className="p-2 rounded-lg text-[#9CA3AF] hover:text-red-500 hover:bg-red-500/10 min-h-[40px] min-w-[40px] flex items-center justify-center cursor-pointer"
+                              className="p-2 rounded-lg text-[#9CA3AF] hover:text-red-500 hover:bg-red-500/10 min-h-[42px] min-w-[42px] flex items-center justify-center cursor-pointer"
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>
@@ -1316,7 +1365,7 @@ export const ActiveWorkoutMode: React.FC<ActiveWorkoutModeProps> = ({
                         </div>
 
                         {(isLivePr || est1Rm > 0) && (
-                          <div className="mt-1.5 flex items-center justify-between px-1 text-[11px]">
+                          <div className="sm:mt-1.5 flex flex-wrap items-center justify-between gap-2 px-1 text-[11px]">
                             <span className="font-mono text-[#5C6470] dark:text-[#9CA3AF]">
                               {est1Rm > 0 ? `Est 1RM: ${est1Rm} kg` : ''}
                             </span>
@@ -1382,7 +1431,7 @@ export const ActiveWorkoutMode: React.FC<ActiveWorkoutModeProps> = ({
                     </h3>
                   </div>
 
-                  <div className="flex items-center gap-1 p-1 bg-[#F1F3F5] dark:bg-[#0E1116] rounded-xl border border-[#E2E5E9] dark:border-[#212630] overflow-x-auto">
+                  <div className="grid grid-cols-2 sm:flex sm:items-center gap-1 p-1 bg-[#F1F3F5] dark:bg-[#0E1116] rounded-xl border border-[#E2E5E9] dark:border-[#212630] w-full sm:w-auto">
                     {(
                       [
                         ['combined', 'Combined'],
@@ -1394,7 +1443,7 @@ export const ActiveWorkoutMode: React.FC<ActiveWorkoutModeProps> = ({
                       <button
                         key={modeKey}
                         onClick={() => setComparisonMode(modeKey)}
-                        className={`px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap cursor-pointer ${
+                        className={`px-3 py-2 rounded-lg text-xs font-medium whitespace-nowrap min-h-[38px] cursor-pointer ${
                           comparisonMode === modeKey
                             ? 'bg-white dark:bg-[#1E242E] text-[#111315] dark:text-white shadow-sm'
                             : 'text-[#5C6470] dark:text-[#9CA3AF]'

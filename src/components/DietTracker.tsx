@@ -177,16 +177,16 @@ export const DietTracker: React.FC<DietTrackerProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <input
             type="date"
             value={date}
             onChange={(e) => setDate(e.target.value)}
-            className="px-3 py-2 rounded-xl bg-white dark:bg-[#171A1F] border border-[#E2E5E9] dark:border-[#2A2F38] text-xs min-h-[44px]"
+            className="flex-1 sm:flex-none px-3 py-2 rounded-xl bg-white dark:bg-[#171A1F] border border-[#E2E5E9] dark:border-[#2A2F38] text-xs min-h-[44px]"
           />
           <button
             onClick={() => setShowAdd(true)}
-            className="inline-flex items-center gap-1.5 bg-lime-400 hover:bg-lime-300 text-[#0F1114] font-semibold text-xs px-4 py-2.5 rounded-xl min-h-[44px] whitespace-nowrap cursor-pointer"
+            className="inline-flex items-center justify-center gap-1.5 bg-lime-400 hover:bg-lime-300 text-[#0F1114] font-semibold text-xs px-4 py-2.5 rounded-xl min-h-[44px] whitespace-nowrap cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             <span>Add Food</span>
@@ -295,7 +295,7 @@ export const DietTracker: React.FC<DietTrackerProps> = ({
                           <button
                             onClick={() => handleDeleteEntry(entry.id)}
                             aria-label={`Delete ${entry.food_name}`}
-                            className="p-2 text-[#9CA3AF] hover:text-red-500 min-h-[38px] min-w-[38px] flex items-center justify-center cursor-pointer"
+                            className="p-2 text-[#9CA3AF] hover:text-red-500 min-h-[40px] min-w-[40px] shrink-0 flex items-center justify-center cursor-pointer"
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
