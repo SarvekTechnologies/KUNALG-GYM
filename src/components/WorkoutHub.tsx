@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -14,18 +14,22 @@ import {
   Play,
   Plus,
   Search,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { getBestWorkingSet, isValidPerformanceSet } from '../lib/performance';
+import { useDebouncedValue } from '../lib/useDebouncedValue';
 import type { Exercise, WorkoutDay, WorkoutSplit } from '../types';
+import { DailyRoutinesSection } from './DailyRoutinesSection';
 
 interface WorkoutHubProps {
   splits: WorkoutSplit[];
   standaloneDays: WorkoutDay[];
   allDays: WorkoutDay[];
   exercises: Exercise[];
+  todayDate: string;
   onRefresh: () => Promise<void>;
   onStartWorkout: (workoutDayId?: string, customName?: string, exerciseIds?: string[]) => void;
   onNotify: (msg: string, tone?: 'success' | 'error') => void;
@@ -72,14 +76,17 @@ export const WorkoutHub: React.FC<WorkoutHubProps> = ({
   standaloneDays,
   allDays,
   exercises,
+  todayDate,
   onRefresh,
   onStartWorkout,
   onNotify,
 }) => {
-  const [subTab, setSubTab] = useState<'splits' | 'library'>('splits');
+  const [subTab, setSubTab] = useState<'splits' | 'routines' | 'library'>('splits');
   const [selectedSplitId, setSelectedSplitId] = useState<string>(
     splits.find((s) => s.is_active)?.id || splits[0]?.id || 'standalone'
   );
+  const [submitting, setSubmitting] = useState(false);
+  const busyRef = useRef(false);
 
   // Split & Day modals
   const [showNewSplit, setShowNewSplit] = useState(false);
@@ -97,6 +104,7 @@ export const WorkoutHub: React.FC<WorkoutHubProps> = ({
   // Smart Add Exercise + Repeat Modal
   const [addTargetDay, setAddTargetDay] = useState<WorkoutDay | null>(null);
   const [exSearch, setExSearch] = useState('');
+  const debouncedExSearch = useDebouncedValue(exSearch, 200);
   const [chosenExercise, setChosenExercise] = useState<Exercise | null>(null);
   const [wantRepeat, setWantRepeat] = useState<'ask' | 'yes' | 'no'>('ask');
   const [repeatDayIds, setRepeatDayIds] = useState<string[]>([]);
@@ -109,6 +117,7 @@ export const WorkoutHub: React.FC<WorkoutHubProps> = ({
 
   // Central Exercise Library Create/Edit Modal
   const [libSearch, setLibSearch] = useState('');
+  const debouncedLibSearch = useDebouncedValue(libSearch, 200);
   const [libMuscleFilter, setLibMuscleFilter] = useState('All');
   const [showExModal, setShowExModal] = useState(false);
   const [editingEx, setEditingEx] = useState<Exercise | null>(null);
@@ -118,12 +127,24 @@ export const WorkoutHub: React.FC<WorkoutHubProps> = ({
   const [exFormImg, setExFormImg] = useState(PRESET_IMAGES[0].url);
   const [exFormNotes, setExFormNotes] = useState('');
 
+  useEffect(() => {
+    if (
+      selectedSplitId !== 'standalone' &&
+      splits.length > 0 &&
+      !splits.some((s) => s.id === selectedSplitId)
+    ) {
+      setSelectedSplitId(splits.find((s) => s.is_active)?.id || splits[0].id);
+    }
+  }, [splits, selectedSplitId]);
+
   const currentSplit = splits.find((s) => s.id === selectedSplitId) || splits[0] || null;
   const displayedDays = selectedSplitId === 'standalone' ? standaloneDays : currentSplit?.days || [];
 
   const handleCreateSplit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!splitName.trim()) return;
+    if (!splitName.trim() || busyRef.current) return;
+    busyRef.current = true;
+    setSubmitting(true);
     try {
       const created = await api.post<WorkoutSplit>('/splits', {
         name: splitName.trim(),
@@ -138,20 +159,29 @@ export const WorkoutHub: React.FC<WorkoutHubProps> = ({
       onNotify(`Created split "${created.name}"`);
     } catch (err: any) {
       onNotify(err.message || 'Failed to create split', 'error');
+    } finally {
+      busyRef.current = false;
+      setSubmitting(false);
     }
   };
 
   const handleSetActiveSplit = async (splitId: string) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     try {
       await api.patch(`/splits/${splitId}`, { is_active: true });
       await onRefresh();
       onNotify('Active workout split updated');
     } catch (err: any) {
       onNotify(err.message || 'Failed to update active split', 'error');
+    } finally {
+      busyRef.current = false;
     }
   };
 
   const handleDuplicateSplit = async (split: WorkoutSplit) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     try {
       const res = await api.post<{ id: string }>(`/splits/${split.id}/duplicate`);
       await onRefresh();
@@ -159,10 +189,14 @@ export const WorkoutHub: React.FC<WorkoutHubProps> = ({
       onNotify(`Duplicated "${split.name}"`);
     } catch (err: any) {
       onNotify(err.message || 'Failed to duplicate split', 'error');
+    } finally {
+      busyRef.current = false;
     }
   };
 
   const handleDeleteSplit = async (split: WorkoutSplit) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     try {
       await api.delete(`/splits/${split.id}`);
       await onRefresh();
@@ -170,12 +204,16 @@ export const WorkoutHub: React.FC<WorkoutHubProps> = ({
       onNotify(`Deleted template "${split.name}". Workout history preserved.`);
     } catch (err: any) {
       onNotify(err.message || 'Failed to delete split', 'error');
+    } finally {
+      busyRef.current = false;
     }
   };
 
   const handleCreateDay = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!dayName.trim()) return;
+    if (!dayName.trim() || busyRef.current) return;
+    busyRef.current = true;
+    setSubmitting(true);
     try {
       await api.post('/days', {
         split_id: selectedSplitId === 'standalone' ? null : currentSplit?.id || null,
@@ -188,12 +226,17 @@ export const WorkoutHub: React.FC<WorkoutHubProps> = ({
       onNotify('Workout day created');
     } catch (err: any) {
       onNotify(err.message || 'Failed to create workout day', 'error');
+    } finally {
+      busyRef.current = false;
+      setSubmitting(false);
     }
   };
 
   const handleSaveEditDay = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingDay || !editDayName.trim()) return;
+    if (!editingDay || !editDayName.trim() || busyRef.current) return;
+    busyRef.current = true;
+    setSubmitting(true);
     try {
       await api.patch(`/days/${editingDay.id}`, {
         name: editDayName.trim(),
@@ -204,41 +247,57 @@ export const WorkoutHub: React.FC<WorkoutHubProps> = ({
       onNotify('Workout day updated');
     } catch (err: any) {
       onNotify(err.message || 'Failed to update workout day', 'error');
+    } finally {
+      busyRef.current = false;
+      setSubmitting(false);
     }
   };
 
   const handleDuplicateDay = async (day: WorkoutDay) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     try {
       await api.post(`/days/${day.id}/duplicate`);
       await onRefresh();
       onNotify(`Duplicated "${day.name}"`);
     } catch (err: any) {
       onNotify(err.message || 'Failed to duplicate day', 'error');
+    } finally {
+      busyRef.current = false;
     }
   };
 
   const handleDeleteDay = async (day: WorkoutDay) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     try {
       await api.delete(`/days/${day.id}`);
       await onRefresh();
       onNotify(`Removed "${day.name}". Historical workout records remain intact.`);
     } catch (err: any) {
       onNotify(err.message || 'Failed to delete day', 'error');
+    } finally {
+      busyRef.current = false;
     }
   };
 
   const handleRemoveExerciseFromDay = async (dayId: string, linkId: string, exName: string) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     try {
       await api.delete(`/days/${dayId}/exercises/${linkId}`);
       await onRefresh();
       onNotify(`Removed ${exName} from this day. Exercise history preserved.`);
     } catch (err: any) {
       onNotify(err.message || 'Failed to remove exercise', 'error');
+    } finally {
+      busyRef.current = false;
     }
   };
 
   const handleReorderExercises = async (day: WorkoutDay, fromIdx: number, toIdx: number) => {
-    if (toIdx < 0 || toIdx >= day.exercises.length || fromIdx === toIdx) return;
+    if (toIdx < 0 || toIdx >= day.exercises.length || fromIdx === toIdx || busyRef.current) return;
+    busyRef.current = true;
     const copy = [...day.exercises];
     const [moved] = copy.splice(fromIdx, 1);
     copy.splice(toIdx, 0, moved);
@@ -249,6 +308,8 @@ export const WorkoutHub: React.FC<WorkoutHubProps> = ({
       await onRefresh();
     } catch (err: any) {
       onNotify(err.message || 'Failed to reorder exercises', 'error');
+    } finally {
+      busyRef.current = false;
     }
   };
 
@@ -264,7 +325,9 @@ export const WorkoutHub: React.FC<WorkoutHubProps> = ({
   };
 
   const handleConfirmAddExercise = async (includeRepeats: boolean) => {
-    if (!addTargetDay || !chosenExercise) return;
+    if (!addTargetDay || !chosenExercise || busyRef.current) return;
+    busyRef.current = true;
+    setSubmitting(true);
     try {
       const res = await api.post<{ addedToDays: number }>(`/days/${addTargetDay.id}/exercises`, {
         exercise_id: chosenExercise.id,
@@ -279,6 +342,9 @@ export const WorkoutHub: React.FC<WorkoutHubProps> = ({
       );
     } catch (err: any) {
       onNotify(err.message || 'Failed to add exercise', 'error');
+    } finally {
+      busyRef.current = false;
+      setSubmitting(false);
     }
   };
 
@@ -303,7 +369,9 @@ export const WorkoutHub: React.FC<WorkoutHubProps> = ({
 
   const handleSaveExercise = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!exFormName.trim()) return;
+    if (!exFormName.trim() || busyRef.current) return;
+    busyRef.current = true;
+    setSubmitting(true);
     try {
       if (editingEx) {
         await api.patch(`/exercises/${editingEx.id}`, {
@@ -329,6 +397,9 @@ export const WorkoutHub: React.FC<WorkoutHubProps> = ({
       await onRefresh();
     } catch (err: any) {
       onNotify(err.message || 'Failed to save exercise', 'error');
+    } finally {
+      busyRef.current = false;
+      setSubmitting(false);
     }
   };
 
@@ -343,15 +414,29 @@ export const WorkoutHub: React.FC<WorkoutHubProps> = ({
     }
   };
 
-  const filteredLibrary = exercises.filter((ex) => {
-    const matchesMuscle = libMuscleFilter === 'All' || ex.muscle_group === libMuscleFilter;
-    const matchesSearch =
-      !libSearch.trim() ||
-      ex.name.toLowerCase().includes(libSearch.trim().toLowerCase()) ||
-      ex.muscle_group.toLowerCase().includes(libSearch.trim().toLowerCase()) ||
-      ex.category.toLowerCase().includes(libSearch.trim().toLowerCase());
-    return matchesMuscle && matchesSearch;
-  });
+  const filteredLibrary = useMemo(() => {
+    const q = debouncedLibSearch.trim().toLowerCase();
+    return exercises.filter((ex) => {
+      const matchesMuscle = libMuscleFilter === 'All' || ex.muscle_group === libMuscleFilter;
+      const matchesSearch =
+        !q ||
+        ex.name.toLowerCase().includes(q) ||
+        ex.muscle_group.toLowerCase().includes(q) ||
+        ex.category.toLowerCase().includes(q);
+      return matchesMuscle && matchesSearch;
+    });
+  }, [exercises, libMuscleFilter, debouncedLibSearch]);
+
+  const filteredModalExercises = useMemo(() => {
+    const q = debouncedExSearch.trim().toLowerCase();
+    if (!q) return exercises;
+    return exercises.filter(
+      (ex) =>
+        ex.name.toLowerCase().includes(q) ||
+        ex.muscle_group.toLowerCase().includes(q) ||
+        ex.category.toLowerCase().includes(q)
+    );
+  }, [exercises, debouncedExSearch]);
 
   return (
     <div className="space-y-6">
@@ -367,10 +452,10 @@ export const WorkoutHub: React.FC<WorkoutHubProps> = ({
         </div>
 
         <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2.5 w-full md:w-auto">
-          <div className="grid grid-cols-2 sm:inline-flex items-center gap-1 p-1 bg-[#E9ECEF] dark:bg-[#171A1F] border border-[#E2E5E9] dark:border-[#2A2F38] rounded-xl w-full sm:w-auto">
+          <div className="flex flex-wrap sm:inline-flex items-center gap-1 p-1 bg-[#E9ECEF] dark:bg-[#171A1F] border border-[#E2E5E9] dark:border-[#2A2F38] rounded-xl w-full sm:w-auto">
             <button
               onClick={() => setSubTab('splits')}
-              className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold min-h-[40px] transition-colors whitespace-nowrap cursor-pointer ${
+              className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold min-h-[40px] transition-colors whitespace-nowrap cursor-pointer ${
                 subTab === 'splits'
                   ? 'bg-white dark:bg-[#242933] text-[#111315] dark:text-white shadow-sm'
                   : 'text-[#5C6470] dark:text-[#9CA3AF] hover:text-[#111315] dark:hover:text-white'
@@ -380,8 +465,19 @@ export const WorkoutHub: React.FC<WorkoutHubProps> = ({
               <span>Splits &amp; Days</span>
             </button>
             <button
+              onClick={() => setSubTab('routines')}
+              className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold min-h-[40px] transition-colors whitespace-nowrap cursor-pointer ${
+                subTab === 'routines'
+                  ? 'bg-white dark:bg-[#242933] text-[#111315] dark:text-white shadow-sm'
+                  : 'text-[#5C6470] dark:text-[#9CA3AF] hover:text-[#111315] dark:hover:text-white'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              <span>Daily Routines ({standaloneDays.length}/10)</span>
+            </button>
+            <button
               onClick={() => setSubTab('library')}
-              className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold min-h-[40px] transition-colors whitespace-nowrap cursor-pointer ${
+              className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold min-h-[40px] transition-colors whitespace-nowrap cursor-pointer ${
                 subTab === 'library'
                   ? 'bg-white dark:bg-[#242933] text-[#111315] dark:text-white shadow-sm'
                   : 'text-[#5C6470] dark:text-[#9CA3AF] hover:text-[#111315] dark:hover:text-white'
@@ -402,7 +498,16 @@ export const WorkoutHub: React.FC<WorkoutHubProps> = ({
         </div>
       </div>
 
-      {subTab === 'splits' ? (
+      {subTab === 'routines' ? (
+        <DailyRoutinesSection
+          routines={standaloneDays}
+          exercises={exercises}
+          todayDate={todayDate}
+          onRefresh={onRefresh}
+          onStartWorkout={onStartWorkout}
+          onNotify={onNotify}
+        />
+      ) : subTab === 'splits' ? (
         <div className="space-y-5">
           {/* Split Selector Strip */}
           <div className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-[#171A1F] border border-[#E2E5E9] dark:border-[#2A2F38] rounded-2xl p-4">
@@ -833,9 +938,10 @@ export const WorkoutHub: React.FC<WorkoutHubProps> = ({
               </button>
               <button
                 type="submit"
-                className="px-5 py-2.5 rounded-xl bg-lime-400 hover:bg-lime-300 text-[#0F1114] text-sm font-semibold min-h-[44px] cursor-pointer"
+                disabled={submitting}
+                className="px-5 py-2.5 rounded-xl bg-lime-400 hover:bg-lime-300 disabled:opacity-50 text-[#0F1114] text-sm font-semibold min-h-[44px] cursor-pointer"
               >
-                Create Split
+                {submitting ? 'Creating...' : 'Create Split'}
               </button>
             </div>
           </form>
@@ -995,14 +1101,7 @@ export const WorkoutHub: React.FC<WorkoutHubProps> = ({
                     Create a custom exercise or machine
                   </button>
                   <div className="divide-y divide-[#E2E5E9] dark:divide-[#242932] max-h-72 overflow-y-auto">
-                    {exercises
-                      .filter(
-                        (ex) =>
-                          !exSearch.trim() ||
-                          ex.name.toLowerCase().includes(exSearch.trim().toLowerCase()) ||
-                          ex.muscle_group.toLowerCase().includes(exSearch.trim().toLowerCase())
-                      )
-                      .map((ex) => (
+                    {filteredModalExercises.map((ex) => (
                         <button
                           key={ex.id}
                           onClick={() => setChosenExercise(ex)}
@@ -1323,9 +1422,10 @@ export const WorkoutHub: React.FC<WorkoutHubProps> = ({
               </button>
               <button
                 type="submit"
-                className="px-5 py-2.5 rounded-xl bg-lime-400 hover:bg-lime-300 text-[#0F1114] text-sm font-semibold min-h-[44px] cursor-pointer"
+                disabled={submitting}
+                className="px-5 py-2.5 rounded-xl bg-lime-400 hover:bg-lime-300 disabled:opacity-50 text-[#0F1114] text-sm font-semibold min-h-[44px] cursor-pointer"
               >
-                {editingEx ? 'Save Changes' : 'Create Exercise'}
+                {submitting ? 'Saving...' : editingEx ? 'Save Changes' : 'Create Exercise'}
               </button>
             </div>
           </form>

@@ -12,7 +12,7 @@ import {
   parseAssignedExerciseIds,
   parseIsoDate,
 } from '@/lib/planner-utils';
-import { getSupabaseAdmin } from '@/lib/supabase-server';
+import { getSupabaseAdmin, runDbTransaction } from '@/lib/supabase-server';
 import type { PlannerRotationSlot } from '@/types';
 
 function serializeScheduleRow(row: any) {
@@ -211,8 +211,8 @@ export async function POST(req: NextRequest) {
         };
       });
 
-      const blockedDates = new Set<string>();
-      if (replace_existing !== false) {
+      const { createdCount, savedConfig } = await runDbTransaction(userId, async () => {
+        const blockedDates = new Set<string>();
         const { data: existingInRange, error: exRangeErr } = await sb
           .from('workout_schedules')
           .select('id, scheduled_date, status')
@@ -221,65 +221,79 @@ export async function POST(req: NextRequest) {
           .lte('scheduled_date', repeat_until);
 
         if (exRangeErr) throw exRangeErr;
-        for (const r of existingInRange || []) {
-          if (r.status === 'completed' || r.status === 'missed') {
+
+        if (replace_existing !== false) {
+          for (const r of existingInRange || []) {
+            if (r.status === 'completed' || r.status === 'missed') {
+              blockedDates.add(r.scheduled_date);
+            }
+          }
+
+          const { error: delErr } = await sb
+            .from('workout_schedules')
+            .delete()
+            .eq('user_id', userId)
+            .gte('scheduled_date', start_date)
+            .lte('scheduled_date', repeat_until)
+            .in('status', ['planned', 'rest']);
+          if (delErr) throw delErr;
+        } else {
+          for (const r of existingInRange || []) {
             blockedDates.add(r.scheduled_date);
           }
         }
 
-        const { error: delErr } = await sb
-          .from('workout_schedules')
-          .delete()
-          .eq('user_id', userId)
-          .gte('scheduled_date', start_date)
-          .lte('scheduled_date', repeat_until)
-          .in('status', ['planned', 'rest']);
-        if (delErr) throw delErr;
-      }
+        const generated = buildRotatingScheduleEntries({
+          startDate: start_date,
+          endDate: repeat_until,
+          fixedRestWeekdays: restWeekdays,
+          slots: normalizedSlots,
+          blockedDates,
+        });
 
-      const generated = buildRotatingScheduleEntries({
-        startDate: start_date,
-        endDate: repeat_until,
-        fixedRestWeekdays: restWeekdays,
-        slots: normalizedSlots,
-        blockedDates,
-      });
+        if (generated.length === 0) {
+          throw Object.assign(new Error('No schedule days could be generated for the chosen range'), {
+            status: 400,
+          });
+        }
 
-      if (generated.length === 0) {
-        return jsonError('No schedule days could be generated for the chosen range', 400);
-      }
+        const now = new Date().toISOString();
+        const scheduleRows = generated.map((item) => ({
+          id: uid('sched'),
+          user_id: userId,
+          scheduled_date: item.scheduled_date,
+          workout_day_id: item.workout_day_id,
+          title: item.title,
+          category: item.category,
+          status: item.status,
+          assigned_exercise_ids_json: item.exercise_ids,
+          notes: item.notes,
+          created_at: now,
+        }));
 
-      const now = new Date().toISOString();
-      const scheduleRows = generated.map((item) => ({
-        id: uid('sched'),
-        user_id: userId,
-        scheduled_date: item.scheduled_date,
-        workout_day_id: item.workout_day_id,
-        title: item.title,
-        category: item.category,
-        status: item.status,
-        assigned_exercise_ids_json: item.exercise_ids,
-        notes: item.notes,
-        created_at: now,
-      }));
+        for (let i = 0; i < scheduleRows.length; i += 200) {
+          const chunk = scheduleRows.slice(i, i + 200);
+          const { error: insErr } = await sb.from('workout_schedules').insert(chunk);
+          if (insErr) throw insErr;
+        }
 
-      for (let i = 0; i < scheduleRows.length; i += 200) {
-        const chunk = scheduleRows.slice(i, i + 200);
-        const { error: insErr } = await sb.from('workout_schedules').insert(chunk);
-        if (insErr) throw insErr;
-      }
+        const existingPlannerCfg = await getUserPlannerConfig(sb, userId);
+        const cfg = await saveUserPlannerConfig(sb, userId, {
+          ...existingPlannerCfg,
+          fixedRestWeekdays: restWeekdays,
+          autoShiftOnAbsent: Boolean(auto_shift_on_absent),
+          repeatDaysSpan: Math.max(7, spanDays + 1),
+          cycleSlots: normalizedSlots,
+        });
 
-      const existingPlannerCfg = await getUserPlannerConfig(sb, userId);
-      const savedConfig = await saveUserPlannerConfig(sb, userId, {
-        ...existingPlannerCfg,
-        fixedRestWeekdays: restWeekdays,
-        autoShiftOnAbsent: Boolean(auto_shift_on_absent),
-        repeatDaysSpan: Math.max(7, spanDays + 1),
-        cycleSlots: normalizedSlots,
+        return { createdCount: scheduleRows.length, savedConfig: cfg };
+      }).catch((err: any) => {
+        if (err && typeof err.status === 'number') throw err;
+        throw err;
       });
 
       return NextResponse.json(
-        { created: scheduleRows.length, planner_config: savedConfig },
+        { created: createdCount, planner_config: savedConfig },
         { status: 201 }
       );
     }
@@ -413,31 +427,13 @@ export async function POST(req: NextRequest) {
         const workoutDay = item.workout_day_id ? daysById.get(item.workout_day_id) : null;
         return {
           status: 'planned',
-          workout_day_id: item.exercise_ids.length > 0 ? null : workoutDay?.id || null,
+          workout_day_id: workoutDay?.id || null,
           title: item.title || workoutDay?.name || 'Planned Workout',
           category: item.category || workoutDay?.category || 'Strength',
           weekdays: item.weekdays,
           exercise_ids: item.exercise_ids,
         };
       });
-
-      if (replace_existing) {
-        await sb
-          .from('workout_schedules')
-          .delete()
-          .eq('user_id', userId)
-          .gte('scheduled_date', scheduled_date)
-          .lte('scheduled_date', repeat_until)
-          .in('status', ['planned', 'rest']);
-      }
-
-      if (Array.isArray(fixed_rest_weekdays)) {
-        const existingCfg = await getUserPlannerConfig(sb, userId);
-        await saveUserPlannerConfig(sb, userId, {
-          ...existingCfg,
-          fixedRestWeekdays: fixed_rest_weekdays,
-        });
-      }
     }
 
     let resolvedTitle = typeof title === 'string' && title.trim() ? title.trim().slice(0, 80) : 'Planned Workout';
@@ -456,9 +452,17 @@ export async function POST(req: NextRequest) {
         .eq('user_id', userId)
         .maybeSingle();
       if (day) {
-        resolvedDayId = validAssignedIds.length > 0 ? null : day.id;
+        resolvedDayId = day.id;
         if (!title) resolvedTitle = day.name;
         if (!category) resolvedCat = day.category;
+        if (assigned_exercise_ids === undefined) {
+          const { data: dayEx } = await sb
+            .from('workout_day_exercises')
+            .select('exercise_id')
+            .eq('workout_day_id', day.id)
+            .order('sort_order', { ascending: true });
+          validAssignedIds.push(...(dayEx || []).map((x: any) => x.exercise_id));
+        }
       }
     }
 
@@ -472,53 +476,127 @@ export async function POST(req: NextRequest) {
     const spanDays = repeatEndDate
       ? Math.floor((repeatEndDate.getTime() - startDate.getTime()) / 86_400_000)
       : 0;
-    const scheduleRows = [];
-    const now = new Date().toISOString();
-    for (let offset = 0; offset <= spanDays; offset += 1) {
-      const date = new Date(startDate);
-      date.setUTCDate(date.getUTCDate() + offset);
-      const weekday = date.getUTCDay();
-      const cycleItem = weeklyPattern?.find((item) => item.weekdays.includes(weekday)) || null;
-      if (weeklyPattern && !cycleItem) continue;
-      scheduleRows.push({
-        id: uid('sched'),
-        user_id: userId,
-        scheduled_date: date.toISOString().slice(0, 10),
-        workout_day_id: cycleItem ? cycleItem.workout_day_id : resolvedDayId,
-        title: cycleItem ? cycleItem.title : resolvedTitle,
-        category: cycleItem ? cycleItem.category : resolvedCat,
-        status: cycleItem ? cycleItem.status : safeStatus,
-        assigned_exercise_ids_json: cycleItem
-          ? cycleItem.exercise_ids
-          : safeStatus === 'rest'
-            ? []
-            : validAssignedIds,
-        notes: typeof notes === 'string' ? notes.slice(0, 300) : '',
-        created_at: now,
-      });
-    }
 
-    if (scheduleRows.length === 0) {
-      return jsonError('No selected weekdays fall within the chosen date range', 400);
-    }
+    return runDbTransaction(userId, async () => {
+      const blockedDates = new Set<string>();
+      if (hasRepeatSettings && repeat_until) {
+        const { data: existingInRange } = await sb
+          .from('workout_schedules')
+          .select('id, scheduled_date, status')
+          .eq('user_id', userId)
+          .gte('scheduled_date', scheduled_date)
+          .lte('scheduled_date', repeat_until);
 
-    if (scheduleRows.length === 1) {
-      const { data: created, error } = await sb
-        .from('workout_schedules')
-        .insert(scheduleRows)
-        .select();
-      if (error) throw error;
-      if (!created || created.length === 0) {
-        throw new Error('Schedule entry was not returned after insert');
+        if (replace_existing) {
+          for (const r of existingInRange || []) {
+            if (r.status === 'completed' || r.status === 'missed') {
+              blockedDates.add(r.scheduled_date);
+            }
+          }
+          await sb
+            .from('workout_schedules')
+            .delete()
+            .eq('user_id', userId)
+            .gte('scheduled_date', scheduled_date)
+            .lte('scheduled_date', repeat_until)
+            .in('status', ['planned', 'rest']);
+        } else {
+          for (const r of existingInRange || []) {
+            blockedDates.add(r.scheduled_date);
+          }
+        }
+
+        if (Array.isArray(fixed_rest_weekdays)) {
+          const existingCfg = await getUserPlannerConfig(sb, userId);
+          await saveUserPlannerConfig(sb, userId, {
+            ...existingCfg,
+            fixedRestWeekdays: fixed_rest_weekdays,
+          });
+        }
       }
-      return NextResponse.json(serializeScheduleRow(created[0]), { status: 201 });
-    }
 
-    for (let i = 0; i < scheduleRows.length; i += 200) {
-      const chunk = scheduleRows.slice(i, i + 200);
-      const { error } = await sb.from('workout_schedules').insert(chunk);
-      if (error) throw error;
-    }
-    return NextResponse.json({ created: scheduleRows.length }, { status: 201 });
+      const scheduleRows = [];
+      const now = new Date().toISOString();
+      for (let offset = 0; offset <= spanDays; offset += 1) {
+        const date = new Date(startDate);
+        date.setUTCDate(date.getUTCDate() + offset);
+        const isoDate = date.toISOString().slice(0, 10);
+        if (blockedDates.has(isoDate)) continue;
+        const weekday = date.getUTCDay();
+        const cycleItem = weeklyPattern?.find((item) => item.weekdays.includes(weekday)) || null;
+        if (weeklyPattern && !cycleItem) continue;
+        scheduleRows.push({
+          id: uid('sched'),
+          user_id: userId,
+          scheduled_date: isoDate,
+          workout_day_id: cycleItem ? cycleItem.workout_day_id : resolvedDayId,
+          title: cycleItem ? cycleItem.title : resolvedTitle,
+          category: cycleItem ? cycleItem.category : resolvedCat,
+          status: cycleItem ? cycleItem.status : safeStatus,
+          assigned_exercise_ids_json: cycleItem
+            ? cycleItem.exercise_ids
+            : safeStatus === 'rest'
+              ? []
+              : validAssignedIds,
+          notes: typeof notes === 'string' ? notes.slice(0, 300) : '',
+          created_at: now,
+        });
+      }
+
+      if (scheduleRows.length === 0) {
+        return jsonError('No selected weekdays fall within the chosen date range', 400);
+      }
+
+      // Single-day scheduling: update an existing pending planned/rest entry on that date rather than creating duplicates
+      if (scheduleRows.length === 1 && !hasRepeatSettings) {
+        const single = scheduleRows[0];
+        if (replace_existing !== false && (single.status === 'planned' || single.status === 'rest')) {
+          const { data: existingPending } = await sb
+            .from('workout_schedules')
+            .select('id')
+            .eq('user_id', userId)
+            .eq('scheduled_date', single.scheduled_date)
+            .in('status', ['planned', 'rest'])
+            .limit(1)
+            .maybeSingle();
+
+          if (existingPending) {
+            const { data: updated, error: upErr } = await sb
+              .from('workout_schedules')
+              .update({
+                workout_day_id: single.workout_day_id,
+                title: single.title,
+                category: single.category,
+                status: single.status,
+                assigned_exercise_ids_json: single.assigned_exercise_ids_json,
+                notes: single.notes,
+              })
+              .eq('id', existingPending.id)
+              .eq('user_id', userId)
+              .select()
+              .single();
+            if (upErr) throw upErr;
+            return NextResponse.json(serializeScheduleRow(updated), { status: 201 });
+          }
+        }
+
+        const { data: created, error } = await sb
+          .from('workout_schedules')
+          .insert(scheduleRows)
+          .select();
+        if (error) throw error;
+        if (!created || created.length === 0) {
+          throw new Error('Schedule entry was not returned after insert');
+        }
+        return NextResponse.json(serializeScheduleRow(created[0]), { status: 201 });
+      }
+
+      for (let i = 0; i < scheduleRows.length; i += 200) {
+        const chunk = scheduleRows.slice(i, i + 200);
+        const { error } = await sb.from('workout_schedules').insert(chunk);
+        if (error) throw error;
+      }
+      return NextResponse.json({ created: scheduleRows.length }, { status: 201 });
+    });
   });
 }

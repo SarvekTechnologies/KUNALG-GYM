@@ -1,4 +1,5 @@
 import Database from 'better-sqlite3';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
@@ -142,7 +143,53 @@ const RELATIONS: Record<string, Record<string, Relation>> = {
 
 const globalForDatabase = globalThis as typeof globalThis & {
   __kunalGymDatabase?: Database.Database;
+  __kunalGymTxQueue?: Promise<void>;
+  __kunalGymTxStore?: AsyncLocalStorage<boolean>;
 };
+
+const txStorage =
+  globalForDatabase.__kunalGymTxStore ||
+  (globalForDatabase.__kunalGymTxStore = new AsyncLocalStorage<boolean>());
+
+async function runSerializedWrite<T>(fn: () => Promise<T>): Promise<T> {
+  if (txStorage.getStore()) {
+    return fn();
+  }
+  const previous = globalForDatabase.__kunalGymTxQueue || Promise.resolve();
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  globalForDatabase.__kunalGymTxQueue = previous.then(() => gate, () => gate);
+  await previous;
+  try {
+    return await fn();
+  } finally {
+    release();
+  }
+}
+
+export async function runLocalTransaction<T>(fn: () => Promise<T>): Promise<T> {
+  if (txStorage.getStore()) {
+    return fn();
+  }
+  return runSerializedWrite(async () => {
+    const db = getDatabase();
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const result = await txStorage.run(true, fn);
+      db.exec('COMMIT');
+      return result;
+    } catch (err) {
+      try {
+        if (db.inTransaction) db.exec('ROLLBACK');
+      } catch {
+        // ignore rollback error
+      }
+      throw err;
+    }
+  });
+}
 
 function getDatabase(): Database.Database {
   if (globalForDatabase.__kunalGymDatabase) {
@@ -156,6 +203,7 @@ function getDatabase(): Database.Database {
 
   const database = new Database(filePath);
   database.pragma('journal_mode = WAL');
+  database.pragma('busy_timeout = 5000');
   database.exec(`
     CREATE TABLE IF NOT EXISTS local_rows (
       table_name TEXT NOT NULL,
@@ -520,6 +568,24 @@ class LocalQueryBuilder implements PromiseLike<QueryResult> {
   }
 
   not(field: string, operator: string, value: unknown): this {
+    if (operator === 'in') {
+      const list = Array.isArray(value)
+        ? value
+        : typeof value === 'string'
+          ? value
+              .replace(/^\(|\)$/g, '')
+              .split(',')
+              .map((v) => v.trim().replace(/^"|"$/g, ''))
+              .filter(Boolean)
+          : [];
+      this.filters.push({
+        field,
+        operator: 'in',
+        value: list,
+        negate: true,
+      });
+      return this;
+    }
     this.filters.push({
       field,
       operator: 'not',
@@ -556,6 +622,12 @@ class LocalQueryBuilder implements PromiseLike<QueryResult> {
       | ((reason: unknown) => TResult2 | PromiseLike<TResult2>)
       | null,
   ): Promise<TResult1 | TResult2> {
+    if (this.action !== 'select' && !txStorage.getStore()) {
+      return runSerializedWrite(() => Promise.resolve(this.execute())).then(
+        onfulfilled,
+        onrejected,
+      );
+    }
     return Promise.resolve(this.execute()).then(onfulfilled, onrejected);
   }
 
@@ -619,7 +691,7 @@ class LocalQueryBuilder implements PromiseLike<QueryResult> {
         return this.formatCardinality(data, count);
       }
 
-      const changedRows = this.executeMutation(rows, cache);
+      const changedRows = this.executeMutation(cache);
       if (!this.returnRows) {
         return { data: null, error: null, count: null };
       }
@@ -668,9 +740,9 @@ class LocalQueryBuilder implements PromiseLike<QueryResult> {
     return { data, error: null, count };
   }
 
-  private executeMutation(rows: Row[], cache: Map<string, Row[]>): Row[] {
+  private executeMutation(cache: Map<string, Row[]>): Row[] {
     const database = this.database;
-    const readMatching = () =>
+    const readMatching = (rows: Row[]) =>
       rows.filter((row) =>
         this.filters.every((filter) =>
           matchesFilter(this.table, row, filter, database, cache),
@@ -689,6 +761,8 @@ class LocalQueryBuilder implements PromiseLike<QueryResult> {
       );
 
       const transaction = database.transaction(() => {
+        cache.delete(this.table);
+        const rows = getRows(this.table, database, cache);
         for (const input of this.mutationValues) {
           const current =
             this.action === 'upsert'
@@ -718,9 +792,9 @@ class LocalQueryBuilder implements PromiseLike<QueryResult> {
             changedRows.push(input);
           }
         }
+        cache.set(this.table, rows);
       });
       transaction();
-      cache.set(this.table, rows);
       return changedRows;
     }
 
@@ -730,7 +804,9 @@ class LocalQueryBuilder implements PromiseLike<QueryResult> {
         'UPDATE local_rows SET row_id = ?, row_json = ? WHERE table_name = ? AND row_id = ?',
       );
       const transaction = database.transaction(() => {
-        for (const row of readMatching()) {
+        cache.delete(this.table);
+        const rows = getRows(this.table, database, cache);
+        for (const row of readMatching(rows)) {
           const oldKey = rowKey(this.table, row);
           const updated = { ...row, ...this.updateValues };
           const newKey = rowKey(this.table, updated);
@@ -738,22 +814,24 @@ class LocalQueryBuilder implements PromiseLike<QueryResult> {
           Object.assign(row, updated);
           changedRows.push(updated);
         }
+        cache.set(this.table, rows);
       });
       transaction();
-      cache.set(this.table, rows);
       return changedRows;
     }
 
-    const matching = new Set(readMatching());
     const deleteRow = database.prepare(
       'DELETE FROM local_rows WHERE table_name = ? AND row_id = ?',
+    );
+    const updateChildRow = database.prepare(
+      'UPDATE local_rows SET row_id = ?, row_json = ? WHERE table_name = ? AND row_id = ?',
     );
     const deleteChildRows = (
       childTable: string,
       foreignField: string,
       parentIds: Set<string>,
     ) => {
-      if (parentIds.size === 0) return [];
+      if (parentIds.size === 0) return new Set<string>();
       const childRows = getRows(childTable, database, cache);
       const removedIds = new Set<string>();
       const remaining: Row[] = [];
@@ -768,8 +846,30 @@ class LocalQueryBuilder implements PromiseLike<QueryResult> {
       cache.set(childTable, remaining);
       return removedIds;
     };
+    const nullifyChildForeignKey = (
+      childTable: string,
+      foreignField: string,
+      parentIds: Set<string>,
+    ) => {
+      if (parentIds.size === 0) return;
+      const childRows = getRows(childTable, database, cache);
+      for (const child of childRows) {
+        if (parentIds.has(String(child[foreignField] ?? ''))) {
+          const key = rowKey(childTable, child);
+          child[foreignField] = null;
+          updateChildRow.run(key, JSON.stringify(child), childTable, key);
+        }
+      }
+      cache.set(childTable, childRows);
+    };
 
+    let deletedRows: Row[] = [];
     const transaction = database.transaction(() => {
+      cache.delete(this.table);
+      const rows = getRows(this.table, database, cache);
+      const matching = new Set(readMatching(rows));
+      deletedRows = [...matching];
+
       const deletedIds = new Set<string>();
       for (const row of matching) {
         deleteRow.run(this.table, rowKey(this.table, row));
@@ -778,26 +878,32 @@ class LocalQueryBuilder implements PromiseLike<QueryResult> {
 
       if (this.table === 'workout_sessions' && deletedIds.size > 0) {
         const deletedSeIds = deleteChildRows('session_exercises', 'session_id', deletedIds);
-        if (deletedSeIds instanceof Set) {
-          deleteChildRows('exercise_sets', 'session_exercise_id', deletedSeIds);
-        }
+        deleteChildRows('exercise_sets', 'session_exercise_id', deletedSeIds);
+        nullifyChildForeignKey('personal_records', 'session_id', deletedIds);
       } else if (this.table === 'session_exercises' && deletedIds.size > 0) {
         deleteChildRows('exercise_sets', 'session_exercise_id', deletedIds);
       } else if (this.table === 'workout_splits' && deletedIds.size > 0) {
         const deletedDayIds = deleteChildRows('workout_days', 'split_id', deletedIds);
-        if (deletedDayIds instanceof Set) {
-          deleteChildRows('workout_day_exercises', 'workout_day_id', deletedDayIds);
-        }
+        deleteChildRows('workout_day_exercises', 'workout_day_id', deletedDayIds);
+        nullifyChildForeignKey('workout_sessions', 'workout_day_id', deletedDayIds);
+        nullifyChildForeignKey('workout_schedules', 'workout_day_id', deletedDayIds);
       } else if (this.table === 'workout_days' && deletedIds.size > 0) {
         deleteChildRows('workout_day_exercises', 'workout_day_id', deletedIds);
+        nullifyChildForeignKey('workout_sessions', 'workout_day_id', deletedIds);
+        nullifyChildForeignKey('workout_schedules', 'workout_day_id', deletedIds);
+      } else if (this.table === 'exercises' && deletedIds.size > 0) {
+        deleteChildRows('workout_day_exercises', 'exercise_id', deletedIds);
+        deleteChildRows('personal_records', 'exercise_id', deletedIds);
+        deleteChildRows('dismissed_reminders', 'exercise_id', deletedIds);
       }
+
+      cache.set(
+        this.table,
+        rows.filter((row) => !matching.has(row)),
+      );
     });
     transaction();
-    cache.set(
-      this.table,
-      rows.filter((row) => !matching.has(row)),
-    );
-    return [...matching];
+    return deletedRows;
   }
 }
 

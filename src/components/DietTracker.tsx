@@ -1,12 +1,15 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Droplets, Plus, Trash2, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { AlertCircle, ArrowLeft, Droplets, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { api } from '../lib/api';
+import { queryKeys } from '../lib/query-client';
 import type { NutritionEntry, NutritionResponse, UserSettings } from '../types';
 import { SmartNumberInput } from './SmartNumberInput';
 
 interface DietTrackerProps {
+  userId: string;
   todayDate: string;
   settings: UserSettings;
   onBack: () => void;
@@ -16,14 +19,18 @@ interface DietTrackerProps {
 const MEAL_TYPES: Array<NutritionEntry['meal_type']> = ['Breakfast', 'Lunch', 'Dinner', 'Snacks'];
 
 export const DietTracker: React.FC<DietTrackerProps> = ({
+  userId,
   todayDate,
   settings,
   onBack,
   onNotify,
 }) => {
+  const queryClient = useQueryClient();
   const [date, setDate] = useState(todayDate);
-  const [data, setData] = useState<NutritionResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [savingMeal, setSavingMeal] = useState(false);
+  const busyRef = useRef(false);
+  const pendingWaterRef = useRef<number | null>(null);
+  const waterQueueRef = useRef<Promise<void>>(Promise.resolve());
 
   const [showAdd, setShowAdd] = useState(false);
   const [mealType, setMealType] = useState<NutritionEntry['meal_type']>('Breakfast');
@@ -35,25 +42,30 @@ export const DietTracker: React.FC<DietTrackerProps> = ({
   const [fats, setFats] = useState<number | null>(null);
   const [notes, setNotes] = useState('');
 
-  const loadDiet = async () => {
-    setLoading(true);
-    try {
-      const res = await api.get<NutritionResponse>(`/nutrition?date=${date}`);
-      setData(res);
-    } catch (err: any) {
-      onNotify(err.message || 'Could not load nutrition log', 'error');
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    loadDiet();
-  }, [date]);
+    pendingWaterRef.current = null;
+  }, [date, userId]);
+
+  const {
+    data = null,
+    isLoading: loading,
+    isError,
+    error,
+    refetch,
+  } = useQuery({
+    queryKey: queryKeys.nutrition(userId, date),
+    queryFn: () => api.get<NutritionResponse>(`/nutrition?date=${date}`),
+    enabled: Boolean(userId && date),
+  });
+
+  const invalidateDay = () =>
+    queryClient.invalidateQueries({ queryKey: queryKeys.nutrition(userId, date) });
 
   const handleAddEntry = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!foodName.trim()) return;
+    if (!foodName.trim() || busyRef.current) return;
+    busyRef.current = true;
+    setSavingMeal(true);
     try {
       await api.post('/nutrition', {
         entry_date: date,
@@ -74,14 +86,19 @@ export const DietTracker: React.FC<DietTrackerProps> = ({
       setFats(null);
       setNotes('');
       setShowAdd(false);
-      await loadDiet();
+      await invalidateDay();
       onNotify('Meal entry added');
     } catch (err: any) {
       onNotify(err.message || 'Could not add meal entry', 'error');
+    } finally {
+      busyRef.current = false;
+      setSavingMeal(false);
     }
   };
 
   const handleQuickAddRecent = async (m: NutritionResponse['recentMeals'][number]) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     try {
       await api.post('/nutrition', {
         entry_date: date,
@@ -93,31 +110,52 @@ export const DietTracker: React.FC<DietTrackerProps> = ({
         carbs: m.carbs,
         fats: m.fats,
       });
-      await loadDiet();
+      await invalidateDay();
       onNotify(`Added ${m.food_name}`);
     } catch (err: any) {
       onNotify(err.message || 'Failed to add meal', 'error');
+    } finally {
+      busyRef.current = false;
     }
   };
 
   const handleDeleteEntry = async (id: string) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     try {
       await api.delete(`/nutrition/${id}`);
-      await loadDiet();
+      await invalidateDay();
       onNotify('Meal entry removed');
     } catch (err: any) {
       onNotify(err.message || 'Could not remove entry', 'error');
+    } finally {
+      busyRef.current = false;
     }
   };
 
-  const handleAdjustWater = async (deltaMl: number) => {
-    const next = Math.max(0, (data?.waterMl ?? 0) + deltaMl);
-    try {
-      await api.put(`/nutrition/water/${date}`, { amount_ml: next });
-      await loadDiet();
-    } catch (err: any) {
-      onNotify(err.message || 'Failed to update water intake', 'error');
-    }
+  const handleAdjustWater = (deltaMl: number) => {
+    const base = pendingWaterRef.current ?? data?.waterMl ?? 0;
+    const next = Math.max(0, base + deltaMl);
+    pendingWaterRef.current = next;
+    const runDate = date;
+    queryClient.setQueryData<NutritionResponse>(queryKeys.nutrition(userId, runDate), (old) =>
+      old ? { ...old, waterMl: next } : old
+    );
+    waterQueueRef.current = waterQueueRef.current
+      .catch(() => {})
+      .then(async () => {
+        try {
+          await api.put(`/nutrition/water/${runDate}`, { amount_ml: next });
+          if (pendingWaterRef.current === next) {
+            pendingWaterRef.current = null;
+          }
+          await queryClient.invalidateQueries({ queryKey: queryKeys.nutrition(userId, runDate) });
+        } catch (err: any) {
+          pendingWaterRef.current = null;
+          await queryClient.invalidateQueries({ queryKey: queryKeys.nutrition(userId, runDate) });
+          onNotify(err.message || 'Failed to update water intake', 'error');
+        }
+      });
   };
 
   const macroCards = [
@@ -152,9 +190,13 @@ export const DietTracker: React.FC<DietTrackerProps> = ({
   ];
 
   // Deduplicate recent meals by food_name
-  const uniqueRecent = (data?.recentMeals || []).filter(
-    (item, index, self) =>
-      index === self.findIndex((t) => t.food_name.toLowerCase() === item.food_name.toLowerCase())
+  const uniqueRecent = useMemo(
+    () =>
+      (data?.recentMeals || []).filter(
+        (item, index, self) =>
+          index === self.findIndex((t) => t.food_name.toLowerCase() === item.food_name.toLowerCase())
+      ),
+    [data?.recentMeals]
   );
 
   return (
@@ -255,6 +297,21 @@ export const DietTracker: React.FC<DietTrackerProps> = ({
       {/* Meal Sections */}
       {loading ? (
         <div className="h-40 rounded-2xl bg-white dark:bg-[#171A1F] animate-pulse" />
+      ) : isError && !data ? (
+        <div className="bg-white dark:bg-[#171A1F] border border-red-500/30 rounded-2xl p-8 text-center space-y-3">
+          <AlertCircle className="w-7 h-7 text-red-500 mx-auto" />
+          <p className="text-sm text-[#5C6470] dark:text-[#9CA3AF]">
+            {(error as Error)?.message || 'Could not load nutrition log.'}
+          </p>
+          <button
+            type="button"
+            onClick={() => refetch()}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-lime-400 text-[#0B0D10] text-xs font-bold min-h-[40px] cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Retry</span>
+          </button>
+        </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           {MEAL_TYPES.map((mt) => {
@@ -347,7 +404,7 @@ export const DietTracker: React.FC<DietTrackerProps> = ({
               </button>
             </div>
 
-            <div className="grid grid-cols-4 gap-1.5">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
               {MEAL_TYPES.map((mt) => (
                 <button
                   key={mt}
@@ -467,9 +524,10 @@ export const DietTracker: React.FC<DietTrackerProps> = ({
               </button>
               <button
                 type="submit"
-                className="px-5 py-2.5 rounded-xl bg-lime-400 hover:bg-lime-300 text-[#0F1114] text-sm font-semibold min-h-[44px] cursor-pointer"
+                disabled={savingMeal}
+                className="px-5 py-2.5 rounded-xl bg-lime-400 hover:bg-lime-300 disabled:opacity-50 text-[#0F1114] text-sm font-semibold min-h-[44px] cursor-pointer"
               >
-                Save Food
+                {savingMeal ? 'Saving...' : 'Save Food'}
               </button>
             </div>
           </form>

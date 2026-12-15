@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { jsonError, withAuth } from '@/lib/api-handler';
-import { sanitizeImageUrl } from '@/lib/gym-repo';
+import { invalidatePrReconcileCache, sanitizeImageUrl } from '@/lib/gym-repo';
 import { getSupabaseAdmin } from '@/lib/supabase-server';
 
 export async function POST(req: NextRequest) {
@@ -205,6 +205,38 @@ export async function POST(req: NextRequest) {
         amount_ml: w.amount_ml || 0,
       }))
     );
+
+    if (payload.settings && typeof payload.settings === 'object') {
+      const st = payload.settings;
+      await sb
+        .from('user_settings')
+        .update({
+          theme: ['dark', 'light', 'system'].includes(st.theme) ? st.theme : 'dark',
+          welcome_screen_enabled: Boolean(st.welcome_screen_enabled),
+          motivational_visuals_enabled: Boolean(st.motivational_visuals_enabled),
+          sound_effects_enabled: Boolean(st.sound_effects_enabled),
+          diet_tracker_enabled: Boolean(st.diet_tracker_enabled),
+          attendance_tracking_enabled: Boolean(st.attendance_tracking_enabled),
+          workout_reminders_enabled: Boolean(st.workout_reminders_enabled),
+          performance_reminders_enabled: Boolean(st.performance_reminders_enabled),
+          pr_notifications_enabled: Boolean(st.pr_notifications_enabled),
+          persistent_reminders_enabled: Boolean(st.persistent_reminders_enabled),
+          min_comparison_reps: Number.isFinite(Number(st.min_comparison_reps))
+            ? Number(st.min_comparison_reps)
+            : 1,
+          attendance_auto_on_workout: Boolean(st.attendance_auto_on_workout),
+          location_checkin_enabled: Boolean(st.location_checkin_enabled),
+          dashboard_widgets_json: st.dashboard_widgets_json ?? st.dashboard_widgets ?? {},
+          daily_protein_target: st.daily_protein_target ?? 150,
+          daily_calorie_target: st.daily_calorie_target ?? 2500,
+          daily_carbs_target: st.daily_carbs_target ?? 280,
+          daily_fat_target: st.daily_fat_target ?? 75,
+          daily_water_target_ml: st.daily_water_target_ml ?? 3500,
+        })
+        .eq('user_id', userId);
+    }
+
+    invalidatePrReconcileCache(userId);
 
     return NextResponse.json({ restored: true });
   });

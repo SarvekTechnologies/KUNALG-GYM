@@ -20,6 +20,7 @@ import {
   RotateCcw,
   Search,
   Sparkles,
+  Target,
   Trash2,
   X,
 } from 'lucide-react';
@@ -32,10 +33,12 @@ import {
   isValidPerformanceSet,
 } from '../lib/performance';
 import { playFeedbackTone } from '../lib/sound';
+import { useDebouncedValue } from '../lib/useDebouncedValue';
 import type {
   ComparisonMode,
   Exercise,
   ExerciseSet,
+  FinishWorkoutResponse,
   SessionExercise,
   UserSettings,
   WorkoutSession,
@@ -48,7 +51,7 @@ interface ActiveWorkoutModeProps {
   plannedTodayExercises?: Array<{ id: string; name: string; muscle_group: string; category: string }>;
   settings: UserSettings;
   onSessionChange: (updated: WorkoutSession) => void;
-  onFinished: (newPrs: Array<{ exerciseId: string; exerciseName: string; maxWeight: number; reps: number }>) => void;
+  onFinished: (result: FinishWorkoutResponse) => Promise<void> | void;
   onDiscarded: () => void;
   onMinimize: () => void;
   onNotify: (msg: string, tone?: 'success' | 'error') => void;
@@ -134,7 +137,9 @@ export const ActiveWorkoutMode: React.FC<ActiveWorkoutModeProps> = ({
   // Add Exercise Modal inside active session
   const [showAddEx, setShowAddEx] = useState(false);
   const [addSearch, setAddSearch] = useState('');
+  const debouncedAddSearch = useDebouncedValue(addSearch, 200);
   const [finishing, setFinishing] = useState(false);
+  const finishingRef = useRef(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
 
   // Notes & title drafts
@@ -176,6 +181,9 @@ export const ActiveWorkoutMode: React.FC<ActiveWorkoutModeProps> = ({
             workout_day_name: dayNameRef.current,
             notes: sessionNotesRef.current,
             duration_seconds: elapsedRef.current,
+            dirtySetIds: Array.from(dirtySetsRef.current.keys()),
+            dirtyExNotes: Array.from(dirtyExNotesRef.current.keys()),
+            dirtyMeta: dirtySessionMetaRef.current,
             exercises: nextSession.exercises.map((ex) => ({
               id: ex.id,
               notes: ex.notes,
@@ -202,26 +210,45 @@ export const ActiveWorkoutMode: React.FC<ActiveWorkoutModeProps> = ({
       const raw = window.localStorage.getItem(draftStorageKey);
       if (!raw) return;
       const draft = JSON.parse(raw) as {
+        workout_day_name?: string;
+        notes?: string;
+        dirtySetIds?: string[];
+        dirtyExNotes?: string[];
+        dirtyMeta?: boolean;
         exercises?: Array<{ id: string; notes?: string; sets?: Array<{ id: string; weight: number | null; reps: number | null; completed: number }> }>;
       };
       if (!Array.isArray(draft.exercises)) return;
 
+      const dirtySetSet = new Set(Array.isArray(draft.dirtySetIds) ? draft.dirtySetIds : []);
+      const dirtyExNoteSet = new Set(Array.isArray(draft.dirtyExNotes) ? draft.dirtyExNotes : []);
       const draftExMap = new Map(draft.exercises.map((e) => [e.id, e]));
       let changed = false;
-      const toSync: Array<{ setId: string; weight: number | null; reps: number | null; completed: boolean }> = [];
+      const toSyncSets: Array<{ setId: string; weight: number | null; reps: number | null; completed: boolean }> = [];
+      const toSyncNotes: Array<{ seId: string; notes: string }> = [];
 
       const mergedExercises = sessionRef.current.exercises.map((ex) => {
         const dEx = draftExMap.get(ex.id);
         if (!dEx) return ex;
         const dSetMap = new Map((dEx.sets || []).map((s) => [s.id, s]));
+        let nextNotes = ex.notes;
+        if (dirtyExNoteSet.has(ex.id) && typeof dEx.notes === 'string' && dEx.notes !== ex.notes) {
+          nextNotes = dEx.notes;
+          changed = true;
+          toSyncNotes.push({ seId: ex.id, notes: dEx.notes });
+        }
         const nextSets = ex.sets.map((st) => {
           const ds = dSetMap.get(st.id);
           if (!ds) return st;
-          const serverEmpty = st.weight === null && st.reps === null;
-          const draftHasValues = ds.weight !== null || ds.reps !== null;
-          if (serverEmpty && draftHasValues) {
+          const serverEmpty = st.weight === null && st.reps === null && st.completed === 0;
+          const draftHasValues = ds.weight !== null || ds.reps !== null || ds.completed === 1;
+          const wasDirty = dirtySetSet.has(st.id);
+          if (
+            (wasDirty &&
+              (ds.weight !== st.weight || ds.reps !== st.reps || Boolean(ds.completed) !== Boolean(st.completed))) ||
+            (serverEmpty && draftHasValues)
+          ) {
             changed = true;
-            toSync.push({
+            toSyncSets.push({
               setId: st.id,
               weight: ds.weight,
               reps: ds.reps,
@@ -231,14 +258,37 @@ export const ActiveWorkoutMode: React.FC<ActiveWorkoutModeProps> = ({
           }
           return st;
         });
-        return { ...ex, sets: nextSets };
+        return { ...ex, notes: nextNotes, sets: nextSets };
       });
 
+      let nextName = sessionRef.current.workout_day_name;
+      let nextNotes = sessionRef.current.notes;
+      let metaChanged = false;
+      if (draft.dirtyMeta) {
+        if (typeof draft.workout_day_name === 'string' && draft.workout_day_name.trim() && draft.workout_day_name !== nextName) {
+          nextName = draft.workout_day_name;
+          setDayNameDraft(nextName);
+          metaChanged = true;
+          changed = true;
+        }
+        if (typeof draft.notes === 'string' && draft.notes !== nextNotes) {
+          nextNotes = draft.notes;
+          setSessionNotes(nextNotes);
+          metaChanged = true;
+          changed = true;
+        }
+      }
+
       if (changed) {
-        const nextSession = { ...sessionRef.current, exercises: mergedExercises };
+        const nextSession = {
+          ...sessionRef.current,
+          workout_day_name: nextName,
+          notes: nextNotes,
+          exercises: mergedExercises,
+        };
         sessionRef.current = nextSession;
         onSessionChange(nextSession);
-        toSync.forEach((item) => {
+        toSyncSets.forEach((item) => {
           api
             .patch(`/sessions/${session.id}/sets/${item.setId}`, {
               weight: item.weight,
@@ -247,6 +297,17 @@ export const ActiveWorkoutMode: React.FC<ActiveWorkoutModeProps> = ({
             })
             .catch(() => {});
         });
+        toSyncNotes.forEach((item) => {
+          api.patch(`/sessions/${session.id}/exercises/${item.seId}`, { notes: item.notes }).catch(() => {});
+        });
+        if (metaChanged) {
+          api
+            .patch(`/sessions/${session.id}`, {
+              workout_day_name: nextName,
+              notes: nextNotes,
+            })
+            .catch(() => {});
+        }
       }
     } catch {
       // ignore
@@ -344,6 +405,7 @@ export const ActiveWorkoutMode: React.FC<ActiveWorkoutModeProps> = ({
             reps: latestSet.reps,
             completed: latestSet.completed === 1,
           });
+          writeLocalDraft(sessionRef.current);
           if (!dirtySetsRef.current.has(setId)) {
             setSaveStatus(
               dirtySetsRef.current.size > 0 || dirtyExNotesRef.current.size > 0
@@ -354,6 +416,7 @@ export const ActiveWorkoutMode: React.FC<ActiveWorkoutModeProps> = ({
         } catch {
           // Re-mark dirty so retry/flush picks it up
           dirtySetsRef.current.set(setId, { seId, setId });
+          writeLocalDraft(sessionRef.current);
           setSaveStatus('error');
         }
       };
@@ -384,13 +447,15 @@ export const ActiveWorkoutMode: React.FC<ActiveWorkoutModeProps> = ({
       setSaveStatus('saving');
       try {
         await api.patch(`/sessions/${session.id}/exercises/${seId}`, { notes: note });
+        writeLocalDraft(sessionRef.current);
         updateSaveIndicator();
       } catch {
         dirtyExNotesRef.current.set(seId, note);
+        writeLocalDraft(sessionRef.current);
         setSaveStatus('error');
       }
     },
-    [session.id, updateSaveIndicator]
+    [session.id, updateSaveIndicator, writeLocalDraft]
   );
 
   const persistSessionMetaNow = useCallback(async () => {
@@ -407,12 +472,14 @@ export const ActiveWorkoutMode: React.FC<ActiveWorkoutModeProps> = ({
         notes: sessionNotesRef.current,
         duration_seconds: elapsedRef.current,
       });
+      writeLocalDraft(sessionRef.current);
       updateSaveIndicator();
     } catch {
       dirtySessionMetaRef.current = true;
+      writeLocalDraft(sessionRef.current);
       setSaveStatus('error');
     }
-  }, [session.id, updateSaveIndicator]);
+  }, [session.id, updateSaveIndicator, writeLocalDraft]);
 
   const flushAllSaves = useCallback(async () => {
     const pendingSetTasks = Array.from(dirtySetsRef.current.values()).map(({ seId, setId }) =>
@@ -430,7 +497,31 @@ export const ActiveWorkoutMode: React.FC<ActiveWorkoutModeProps> = ({
     ]);
   }, [persistExNoteNow, persistSessionMetaNow, persistSetNow]);
 
-  // Flush automatically on tab hide, unload, or network reconnect
+  const flushKeepalive = useCallback(() => {
+    for (const { seId, setId } of dirtySetsRef.current.values()) {
+      const ex = sessionRef.current.exercises.find((e) => e.id === seId);
+      const st = ex?.sets.find((s) => s.id === setId);
+      if (st) {
+        api.patchKeepalive(`/sessions/${session.id}/sets/${setId}`, {
+          weight: st.weight,
+          reps: st.reps,
+          completed: st.completed === 1,
+        });
+      }
+    }
+    for (const [seId, notes] of dirtyExNotesRef.current.entries()) {
+      api.patchKeepalive(`/sessions/${session.id}/exercises/${seId}`, { notes });
+    }
+    if (dirtySessionMetaRef.current) {
+      api.patchKeepalive(`/sessions/${session.id}`, {
+        workout_day_name: dayNameRef.current.trim() || sessionRef.current.workout_day_name,
+        notes: sessionNotesRef.current,
+        duration_seconds: elapsedRef.current,
+      });
+    }
+  }, [session.id]);
+
+  // Flush automatically on tab hide, unload, unmount, or network reconnect
   useEffect(() => {
     const handleVisibility = () => {
       if (document.visibilityState === 'hidden') {
@@ -438,25 +529,7 @@ export const ActiveWorkoutMode: React.FC<ActiveWorkoutModeProps> = ({
       }
     };
     const handlePageHide = () => {
-      for (const { seId, setId } of dirtySetsRef.current.values()) {
-        const ex = sessionRef.current.exercises.find((e) => e.id === seId);
-        const st = ex?.sets.find((s) => s.id === setId);
-        if (st) {
-          api.patchKeepalive(`/sessions/${session.id}/sets/${setId}`, {
-            weight: st.weight,
-            reps: st.reps,
-            completed: st.completed === 1,
-          });
-        }
-      }
-      for (const [seId, notes] of dirtyExNotesRef.current.entries()) {
-        api.patchKeepalive(`/sessions/${session.id}/exercises/${seId}`, { notes });
-      }
-      api.patchKeepalive(`/sessions/${session.id}`, {
-        workout_day_name: dayNameRef.current.trim() || sessionRef.current.workout_day_name,
-        notes: sessionNotesRef.current,
-        duration_seconds: elapsedRef.current,
-      });
+      flushKeepalive();
     };
     const handleOnline = () => {
       flushAllSaves();
@@ -469,12 +542,19 @@ export const ActiveWorkoutMode: React.FC<ActiveWorkoutModeProps> = ({
       document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('pagehide', handlePageHide);
       window.removeEventListener('online', handleOnline);
+      if (
+        dirtySetsRef.current.size > 0 ||
+        dirtyExNotesRef.current.size > 0 ||
+        dirtySessionMetaRef.current
+      ) {
+        flushKeepalive();
+      }
       // Clear timers on unmount
       setTimersRef.current.forEach((t) => window.clearTimeout(t));
       exNoteTimersRef.current.forEach((t) => window.clearTimeout(t));
       if (sessionMetaTimerRef.current) window.clearTimeout(sessionMetaTimerRef.current);
     };
-  }, [flushAllSaves, session.id]);
+  }, [flushAllSaves, flushKeepalive, session.id]);
 
   const handleUpdateSet = (
     seId: string,
@@ -501,13 +581,13 @@ export const ActiveWorkoutMode: React.FC<ActiveWorkoutModeProps> = ({
     const nextSession = { ...latest, exercises: updatedExercises };
     sessionRef.current = nextSession;
     onSessionChange(nextSession);
-    writeLocalDraft(nextSession);
 
     if (patch.completed) {
       playFeedbackTone('set', settings.sound_effects_enabled);
     }
 
     dirtySetsRef.current.set(setId, { seId, setId });
+    writeLocalDraft(nextSession);
     setSaveStatus('saving');
 
     const prevTimer = setTimersRef.current.get(setId);
@@ -687,11 +767,8 @@ export const ActiveWorkoutMode: React.FC<ActiveWorkoutModeProps> = ({
       ...latest,
       exercises: latest.exercises.map((e) => (e.id === seId ? { ...e, notes } : e)),
     };
-    sessionRef.current = nextSession;
-    onSessionChange(nextSession);
-    writeLocalDraft(nextSession);
-
     dirtyExNotesRef.current.set(seId, notes);
+    writeLocalDraft(nextSession);
     setSaveStatus('saving');
     const prev = exNoteTimersRef.current.get(seId);
     if (prev) window.clearTimeout(prev);
@@ -712,9 +789,9 @@ export const ActiveWorkoutMode: React.FC<ActiveWorkoutModeProps> = ({
     };
     sessionRef.current = nextSession;
     onSessionChange(nextSession);
-    writeLocalDraft(nextSession);
 
     dirtySessionMetaRef.current = true;
+    writeLocalDraft(nextSession);
     setSaveStatus('saving');
     if (sessionMetaTimerRef.current) window.clearTimeout(sessionMetaTimerRef.current);
     sessionMetaTimerRef.current = window.setTimeout(() => {
@@ -745,14 +822,13 @@ export const ActiveWorkoutMode: React.FC<ActiveWorkoutModeProps> = ({
   };
 
   const handleFinishWorkout = async () => {
+    if (finishingRef.current) return;
+    finishingRef.current = true;
     setFinishing(true);
     try {
       await flushAllSaves();
       const snapshot = sessionRef.current;
-      const res = await api.post<{
-        session: WorkoutSession;
-        newPrs: Array<{ exerciseId: string; exerciseName: string; maxWeight: number; reps: number }>;
-      }>(`/sessions/${session.id}/finish`, {
+      const res = await api.post<FinishWorkoutResponse>(`/sessions/${session.id}/finish`, {
         duration_seconds: elapsedRef.current,
         notes: sessionNotesRef.current,
         workout_day_name: dayNameRef.current.trim() || snapshot.workout_day_name,
@@ -778,10 +854,11 @@ export const ActiveWorkoutMode: React.FC<ActiveWorkoutModeProps> = ({
       if (res.newPrs.length > 0 && settings.pr_notifications_enabled) {
         playFeedbackTone('pr', settings.sound_effects_enabled);
       }
-      onFinished(res.newPrs);
+      await onFinished(res);
     } catch (err: any) {
       onNotify(err.message || 'Failed to finish workout', 'error');
     } finally {
+      finishingRef.current = false;
       setFinishing(false);
     }
   };
@@ -837,6 +914,17 @@ export const ActiveWorkoutMode: React.FC<ActiveWorkoutModeProps> = ({
       ),
     [session.exercises]
   );
+
+  const filteredAddExercises = useMemo(() => {
+    const q = debouncedAddSearch.trim().toLowerCase();
+    if (!q) return allExercises;
+    return allExercises.filter(
+      (ex) =>
+        ex.name.toLowerCase().includes(q) ||
+        ex.muscle_group.toLowerCase().includes(q) ||
+        ex.category.toLowerCase().includes(q)
+    );
+  }, [allExercises, debouncedAddSearch]);
 
   const stepWeight = (
     exerciseId: string,
@@ -1086,6 +1174,20 @@ export const ActiveWorkoutMode: React.FC<ActiveWorkoutModeProps> = ({
                       </span>
                     )}
                   </div>
+                  {currentExercise.routineTargets && (
+                    <div className="inline-flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded-lg bg-lime-400/10 border border-lime-500/30 text-xs font-medium text-lime-700 dark:text-lime-300">
+                      <Target className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        Template Target: {currentExercise.routineTargets.target_sets} sets
+                        {currentExercise.routineTargets.target_reps ? ` × ${currentExercise.routineTargets.target_reps} reps` : ''}
+                        {currentExercise.routineTargets.target_weight != null ? ` @ ${currentExercise.routineTargets.target_weight} kg` : ''}
+                        {currentExercise.routineTargets.target_duration_seconds != null
+                          ? ` (${currentExercise.routineTargets.target_duration_seconds}s)`
+                          : ''}
+                        {currentExercise.routineTargets.notes ? ` · ${currentExercise.routineTargets.notes}` : ''}
+                      </span>
+                    </div>
+                  )}
                   {currentExercise.library_notes && (
                     <p className="text-xs text-lime-700 dark:text-lime-400">
                       Cue: {currentExercise.library_notes}
@@ -1217,7 +1319,7 @@ export const ActiveWorkoutMode: React.FC<ActiveWorkoutModeProps> = ({
                               : 'bg-[#F8F9FA] dark:bg-[#0E1116] border-[#E2E5E9] dark:border-[#212630]'
                         }`}
                       >
-                        <div className="grid grid-cols-2 sm:grid-cols-[76px_minmax(0,1fr)_minmax(0,1fr)_auto] gap-2.5 items-center">
+                        <div className="grid grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)] sm:grid-cols-[76px_minmax(0,1fr)_minmax(0,1fr)_auto] gap-2 sm:gap-2.5 items-center">
                           {/* Set # & Reorder (spans full width header row on mobile) */}
                           <div className="col-span-2 sm:col-span-1 flex items-center justify-between sm:justify-start gap-2">
                             <div className="flex items-center gap-1.5">
@@ -1290,7 +1392,7 @@ export const ActiveWorkoutMode: React.FC<ActiveWorkoutModeProps> = ({
                                 type="button"
                                 aria-label="Decrease weight by 2.5 kg"
                                 onClick={() => stepWeight(currentExercise.id, st, -2.5, prevMatching)}
-                                className="flex p-2 sm:p-1.5 rounded-lg bg-[#E9ECEF] dark:bg-[#1C2129] hover:bg-[#DDE2E7] dark:hover:bg-[#28303C] text-[#5C6470] dark:text-[#D1D5DB] min-h-[42px] min-w-[34px] sm:min-h-[34px] sm:min-w-[28px] items-center justify-center shrink-0 cursor-pointer"
+                                className="flex p-1.5 rounded-lg bg-[#E9ECEF] dark:bg-[#1C2129] hover:bg-[#DDE2E7] dark:hover:bg-[#28303C] text-[#5C6470] dark:text-[#D1D5DB] min-h-[42px] min-w-[30px] sm:min-h-[34px] sm:min-w-[28px] items-center justify-center shrink-0 cursor-pointer"
                               >
                                 <Minus className="w-3 h-3" />
                               </button>
@@ -1302,13 +1404,13 @@ export const ActiveWorkoutMode: React.FC<ActiveWorkoutModeProps> = ({
                                 onChangeValue={(val) =>
                                   handleUpdateSet(currentExercise.id, st.id, { weight: val })
                                 }
-                                className="min-w-0 flex-1 px-2 py-2 rounded-lg bg-white dark:bg-[#171B22] border border-[#E2E5E9] dark:border-[#2B323F] font-mono tabular-nums text-base sm:text-sm font-semibold text-[#111315] dark:text-white focus:outline-none focus:border-lime-400 min-h-[42px] text-center"
+                                className="min-w-0 flex-1 px-1.5 sm:px-2 py-2 rounded-lg bg-white dark:bg-[#171B22] border border-[#E2E5E9] dark:border-[#2B323F] font-mono tabular-nums text-base sm:text-sm font-semibold text-[#111315] dark:text-white focus:outline-none focus:border-lime-400 min-h-[42px] text-center"
                               />
                               <button
                                 type="button"
                                 aria-label="Increase weight by 2.5 kg"
                                 onClick={() => stepWeight(currentExercise.id, st, 2.5, prevMatching)}
-                                className="flex p-2 sm:p-1.5 rounded-lg bg-[#E9ECEF] dark:bg-[#1C2129] hover:bg-[#DDE2E7] dark:hover:bg-[#28303C] text-[#5C6470] dark:text-[#D1D5DB] min-h-[42px] min-w-[34px] sm:min-h-[34px] sm:min-w-[28px] items-center justify-center shrink-0 cursor-pointer"
+                                className="flex p-1.5 rounded-lg bg-[#E9ECEF] dark:bg-[#1C2129] hover:bg-[#DDE2E7] dark:hover:bg-[#28303C] text-[#5C6470] dark:text-[#D1D5DB] min-h-[42px] min-w-[30px] sm:min-h-[34px] sm:min-w-[28px] items-center justify-center shrink-0 cursor-pointer"
                               >
                                 <Plus className="w-3 h-3" />
                               </button>
@@ -1639,28 +1741,21 @@ export const ActiveWorkoutMode: React.FC<ActiveWorkoutModeProps> = ({
                 />
               </div>
               <div className="divide-y divide-[#E2E5E9] dark:divide-[#212630]">
-                {allExercises
-                  .filter(
-                    (ex) =>
-                      !addSearch.trim() ||
-                      ex.name.toLowerCase().includes(addSearch.trim().toLowerCase()) ||
-                      ex.muscle_group.toLowerCase().includes(addSearch.trim().toLowerCase())
-                  )
-                  .map((ex) => (
-                    <button
-                      key={ex.id}
-                      onClick={() => handleAddExerciseToSession(ex.id)}
-                      className="w-full py-3 px-2 flex items-center justify-between gap-3 text-left hover:bg-[#F8F9FA] dark:hover:bg-[#1A2029] cursor-pointer"
-                    >
-                      <div>
-                        <div className="text-sm font-semibold">{ex.name}</div>
-                        <div className="text-xs text-[#5C6470] dark:text-[#9CA3AF]">
-                          {ex.muscle_group} · {ex.category}
-                        </div>
+                {filteredAddExercises.map((ex) => (
+                  <button
+                    key={ex.id}
+                    onClick={() => handleAddExerciseToSession(ex.id)}
+                    className="w-full py-3 px-2 flex items-center justify-between gap-3 text-left hover:bg-[#F8F9FA] dark:hover:bg-[#1A2029] cursor-pointer"
+                  >
+                    <div>
+                      <div className="text-sm font-semibold">{ex.name}</div>
+                      <div className="text-xs text-[#5C6470] dark:text-[#9CA3AF]">
+                        {ex.muscle_group} · {ex.category}
                       </div>
-                      <Plus className="w-4 h-4 text-lime-500 shrink-0" />
-                    </button>
-                  ))}
+                    </div>
+                    <Plus className="w-4 h-4 text-lime-500 shrink-0" />
+                  </button>
+                ))}
               </div>
             </div>
           </div>

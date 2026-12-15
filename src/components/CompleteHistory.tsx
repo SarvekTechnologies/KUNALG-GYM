@@ -1,7 +1,9 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  AlertCircle,
   Award,
   Calendar,
   ChevronDown,
@@ -12,6 +14,7 @@ import {
   Flame,
   Layers,
   Plus,
+  RefreshCw,
   Search,
   Trash2,
   Trophy,
@@ -25,10 +28,13 @@ import {
   formatVolumeKg,
   isValidPerformanceSet,
 } from '../lib/performance';
+import { queryKeys } from '../lib/query-client';
+import { useDebouncedValue } from '../lib/useDebouncedValue';
 import type { Exercise, HistorySession } from '../types';
 import { SmartNumberInput } from './SmartNumberInput';
 
 interface CompleteHistoryProps {
+  userId: string;
   exercises: Exercise[];
   onDataChanged: () => Promise<void>;
   onNotify: (msg: string, tone?: 'success' | 'error') => void;
@@ -44,20 +50,22 @@ interface EditableSetDraft {
 }
 
 export const CompleteHistory: React.FC<CompleteHistoryProps> = ({
+  userId,
   exercises,
   onDataChanged,
   onNotify,
 }) => {
-  const [sessions, setSessions] = useState<HistorySession[]>([]);
-  const [loading, setLoading] = useState(true);
+  const queryClient = useQueryClient();
   const [viewMode, setViewMode] = useState<'by_exercise' | 'by_session'>('by_session');
 
   // Filters
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 220);
   const [exerciseFilter, setExerciseFilter] = useState('all');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
+  const [knownCategories, setKnownCategories] = useState<string[]>([]);
 
   // Expanded state
   const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>({});
@@ -74,35 +82,54 @@ export const CompleteHistory: React.FC<CompleteHistoryProps> = ({
 
   // Confirm Delete Session
   const [deletingSession, setDeletingSession] = useState<HistorySession | null>(null);
+  const deletingRef = useRef(false);
 
   const exerciseLookup = useMemo(
     () => new Map(exercises.map((e) => [e.id, e])),
     [exercises]
   );
 
-  const loadHistory = async () => {
-    setLoading(true);
-    try {
+  const filters = useMemo(
+    () => ({
+      exerciseId: exerciseFilter,
+      category: categoryFilter,
+      startDate,
+      endDate,
+    }),
+    [exerciseFilter, categoryFilter, startDate, endDate]
+  );
+
+  const {
+    data: sessions = [],
+    isLoading: loading,
+    isError,
+    error,
+    refetch,
+  } = useQuery({
+    queryKey: queryKeys.history(userId, filters),
+    queryFn: () => {
       const params = new URLSearchParams();
       if (exerciseFilter !== 'all') params.set('exerciseId', exerciseFilter);
       if (categoryFilter !== 'all') params.set('category', categoryFilter);
       if (startDate) params.set('startDate', startDate);
       if (endDate) params.set('endDate', endDate);
-      const data = await api.get<HistorySession[]>(`/history?${params.toString()}`);
-      setSessions(data);
-    } catch (err: any) {
-      onNotify(err.message || 'Could not load workout history', 'error');
-    } finally {
-      setLoading(false);
-    }
-  };
+      return api.get<HistorySession[]>(`/history?${params.toString()}`);
+    },
+    enabled: Boolean(userId),
+  });
 
   useEffect(() => {
-    loadHistory();
-  }, [exerciseFilter, categoryFilter, startDate, endDate]);
+    setKnownCategories([]);
+  }, [userId]);
+
+  useEffect(() => {
+    const incoming = sessions.map((s) => s.category).filter(Boolean);
+    if (incoming.length === 0) return;
+    setKnownCategories((prev) => Array.from(new Set([...prev, ...incoming])));
+  }, [sessions]);
 
   const filteredSessions = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = debouncedSearch.trim().toLowerCase();
     if (!q) return sessions;
     return sessions
       .map((s) => {
@@ -120,7 +147,7 @@ export const CompleteHistory: React.FC<CompleteHistoryProps> = ({
         return { ...s, exercises: matchingExercises };
       })
       .filter((s): s is HistorySession => Boolean(s));
-  }, [sessions, search]);
+  }, [sessions, debouncedSearch]);
 
   const summaryKpis = useMemo(() => {
     let totalVolume = 0;
@@ -233,9 +260,11 @@ export const CompleteHistory: React.FC<CompleteHistoryProps> = ({
         addedSets,
       });
       setEditingSession(null);
-      await loadHistory();
-      await onDataChanged();
-      onNotify('Workout updated & Personal Bests recalculated ✓');
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['gym', userId, 'history'] }),
+        onDataChanged(),
+      ]);
+      onNotify('Workout updated & Personal Bests recalculated');
     } catch (err: any) {
       onNotify(err.message || 'Failed to update record', 'error');
     } finally {
@@ -244,15 +273,20 @@ export const CompleteHistory: React.FC<CompleteHistoryProps> = ({
   };
 
   const handleDeleteSession = async () => {
-    if (!deletingSession) return;
+    if (!deletingSession || deletingRef.current) return;
+    deletingRef.current = true;
     try {
       await api.delete(`/history/sessions/${deletingSession.id}`);
       setDeletingSession(null);
-      await loadHistory();
-      await onDataChanged();
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['gym', userId, 'history'] }),
+        onDataChanged(),
+      ]);
       onNotify('Workout session deleted & Personal Bests updated.');
     } catch (err: any) {
       onNotify(err.message || 'Failed to delete session', 'error');
+    } finally {
+      deletingRef.current = false;
     }
   };
 
@@ -298,7 +332,7 @@ export const CompleteHistory: React.FC<CompleteHistoryProps> = ({
     return Array.from(map.values());
   }, [filteredSessions]);
 
-  const categories = Array.from(new Set(sessions.map((s) => s.category).filter(Boolean)));
+  const categories = knownCategories;
 
   return (
     <div className="space-y-6">
@@ -338,52 +372,52 @@ export const CompleteHistory: React.FC<CompleteHistoryProps> = ({
       </div>
 
       {/* KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] rounded-2xl p-4 flex items-center justify-between">
-          <div>
-            <div className="text-xs text-[#5C6470] dark:text-[#9CA3AF]">Sessions</div>
-            <div className="font-mono tabular-nums text-2xl font-bold text-[#111315] dark:text-white mt-0.5">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+        <div className="bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] rounded-2xl p-3 sm:p-4 flex items-center justify-between gap-2 min-w-0">
+          <div className="min-w-0">
+            <div className="text-xs text-[#5C6470] dark:text-[#9CA3AF] truncate">Sessions</div>
+            <div className="font-mono tabular-nums text-xl sm:text-2xl font-bold text-[#111315] dark:text-white mt-0.5 truncate">
               {summaryKpis.workouts}
             </div>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-lime-400/15 flex items-center justify-center">
-            <Dumbbell className="w-5 h-5 text-lime-600 dark:text-lime-400" />
+          <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-lime-400/15 flex items-center justify-center shrink-0">
+            <Dumbbell className="w-4 h-4 sm:w-5 sm:h-5 text-lime-600 dark:text-lime-400" />
           </div>
         </div>
 
-        <div className="bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] rounded-2xl p-4 flex items-center justify-between">
-          <div>
-            <div className="text-xs text-[#5C6470] dark:text-[#9CA3AF]">Total Volume</div>
-            <div className="font-mono tabular-nums text-2xl font-bold text-[#111315] dark:text-white mt-0.5">
+        <div className="bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] rounded-2xl p-3 sm:p-4 flex items-center justify-between gap-2 min-w-0">
+          <div className="min-w-0">
+            <div className="text-xs text-[#5C6470] dark:text-[#9CA3AF] truncate">Total Volume</div>
+            <div className="font-mono tabular-nums text-lg sm:text-2xl font-bold text-[#111315] dark:text-white mt-0.5 truncate">
               {formatVolumeKg(summaryKpis.totalVolume)}
             </div>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-sky-500/15 flex items-center justify-center">
-            <Flame className="w-5 h-5 text-sky-500" />
+          <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-sky-500/15 flex items-center justify-center shrink-0">
+            <Flame className="w-4 h-4 sm:w-5 sm:h-5 text-sky-500" />
           </div>
         </div>
 
-        <div className="bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] rounded-2xl p-4 flex items-center justify-between">
-          <div>
-            <div className="text-xs text-[#5C6470] dark:text-[#9CA3AF]">Personal Bests</div>
-            <div className="font-mono tabular-nums text-2xl font-bold text-amber-600 dark:text-amber-400 mt-0.5">
+        <div className="bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] rounded-2xl p-3 sm:p-4 flex items-center justify-between gap-2 min-w-0">
+          <div className="min-w-0">
+            <div className="text-xs text-[#5C6470] dark:text-[#9CA3AF] truncate">Personal Bests</div>
+            <div className="font-mono tabular-nums text-xl sm:text-2xl font-bold text-amber-600 dark:text-amber-400 mt-0.5 truncate">
               {summaryKpis.totalPrs}
             </div>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-amber-500/15 flex items-center justify-center">
-            <Trophy className="w-5 h-5 text-amber-500" />
+          <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-amber-500/15 flex items-center justify-center shrink-0">
+            <Trophy className="w-4 h-4 sm:w-5 sm:h-5 text-amber-500" />
           </div>
         </div>
 
-        <div className="bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] rounded-2xl p-4 flex items-center justify-between">
-          <div>
-            <div className="text-xs text-[#5C6470] dark:text-[#9CA3AF]">Total Sets</div>
-            <div className="font-mono tabular-nums text-2xl font-bold text-[#111315] dark:text-white mt-0.5">
+        <div className="bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] rounded-2xl p-3 sm:p-4 flex items-center justify-between gap-2 min-w-0">
+          <div className="min-w-0">
+            <div className="text-xs text-[#5C6470] dark:text-[#9CA3AF] truncate">Total Sets</div>
+            <div className="font-mono tabular-nums text-xl sm:text-2xl font-bold text-[#111315] dark:text-white mt-0.5 truncate">
               {summaryKpis.totalSets}
             </div>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-purple-500/15 flex items-center justify-center">
-            <Layers className="w-5 h-5 text-purple-400" />
+          <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-purple-500/15 flex items-center justify-center shrink-0">
+            <Layers className="w-4 h-4 sm:w-5 sm:h-5 text-purple-400" />
           </div>
         </div>
       </div>
@@ -493,6 +527,21 @@ export const CompleteHistory: React.FC<CompleteHistoryProps> = ({
               className="h-32 rounded-2xl bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] animate-pulse"
             />
           ))}
+        </div>
+      ) : isError && sessions.length === 0 ? (
+        <div className="bg-white dark:bg-[#13171E] border border-red-500/30 rounded-2xl p-8 text-center space-y-3">
+          <AlertCircle className="w-7 h-7 text-red-500 mx-auto" />
+          <p className="text-sm text-[#5C6470] dark:text-[#9CA3AF]">
+            {(error as Error)?.message || 'Could not load workout history.'}
+          </p>
+          <button
+            type="button"
+            onClick={() => refetch()}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-lime-400 text-[#0B0D10] text-xs font-bold min-h-[40px] cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Retry</span>
+          </button>
         </div>
       ) : filteredSessions.length === 0 ? (
         <div className="bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] rounded-2xl p-10 text-center">
@@ -865,7 +914,7 @@ export const CompleteHistory: React.FC<CompleteHistoryProps> = ({
                       </button>
                     </div>
                     {draftSets.map((st) => (
-                      <div key={st.id} className="grid grid-cols-[44px_minmax(0,1fr)_minmax(0,1fr)_auto] gap-2 items-center">
+                      <div key={st.id} className="grid grid-cols-[40px_minmax(0,1fr)_minmax(0,1fr)_auto] gap-1.5 sm:gap-2 items-center">
                         <div className="text-xs font-mono">Set {st.set_number}</div>
                         <div className="min-w-0">
                           <SmartNumberInput

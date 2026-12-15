@@ -84,6 +84,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
           .select('*')
           .eq('user_id', userId)
           .eq('scheduled_date', dt)
+          .eq('status', 'planned')
           .limit(1)
           .maybeSingle();
 
@@ -96,6 +97,16 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
               .eq('id', existingSchedule.id);
           }
         } else {
+          const { data: nonPlanned } = await sb
+            .from('workout_schedules')
+            .select('id')
+            .eq('user_id', userId)
+            .eq('scheduled_date', dt)
+            .in('status', ['completed', 'missed', 'rest'])
+            .limit(1)
+            .maybeSingle();
+          if (nonPlanned) continue;
+
           await sb.from('workout_schedules').insert({
             id: uid('sched'),
             user_id: userId,

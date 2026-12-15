@@ -1,12 +1,13 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Check, Flame, X } from 'lucide-react';
 import { api } from '../lib/api';
 import type { AttendanceRecord, AttendanceResponse, ScheduleItem } from '../types';
 
 interface AttendanceTrackerProps {
   attendance: AttendanceResponse | null;
+  schedules: ScheduleItem[];
   todayDate: string;
   onRefresh: () => Promise<void>;
   onBack: () => void;
@@ -15,6 +16,7 @@ interface AttendanceTrackerProps {
 
 export const AttendanceTracker: React.FC<AttendanceTrackerProps> = ({
   attendance,
+  schedules,
   todayDate,
   onRefresh,
   onBack,
@@ -27,19 +29,13 @@ export const AttendanceTracker: React.FC<AttendanceTrackerProps> = ({
   const [departure, setDeparture] = useState('');
   const [duration, setDuration] = useState('');
   const [notes, setNotes] = useState('');
-  const [schedules, setSchedules] = useState<ScheduleItem[]>([]);
   const [shiftPlannerOnMissed, setShiftPlannerOnMissed] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
 
-  const loadSchedules = () => {
-    api.get<ScheduleItem[]>('/schedules').then(setSchedules).catch(() => {});
-  };
-
-  useEffect(() => {
-    loadSchedules();
-  }, []);
-
-  const recordsMap = new Map<string, AttendanceRecord>(
-    (attendance?.records || []).map((r) => [r.date, r])
+  const recordsMap = useMemo(
+    () => new Map<string, AttendanceRecord>((attendance?.records || []).map((r) => [r.date, r])),
+    [attendance]
   );
 
   const openDateEditor = (date: string) => {
@@ -57,7 +53,9 @@ export const AttendanceTracker: React.FC<AttendanceTrackerProps> = ({
 
   const handleSaveAttendance = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedDate) return;
+    if (!selectedDate || busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
     try {
       await api.put(`/attendance/${selectedDate}`, {
         status,
@@ -82,7 +80,6 @@ export const AttendanceTracker: React.FC<AttendanceTrackerProps> = ({
 
       setSelectedDate(null);
       await onRefresh();
-      loadSchedules();
       onNotify(
         shifted
           ? `Marked ${selectedDate} missed & shifted workout planner +1 day`
@@ -90,10 +87,16 @@ export const AttendanceTracker: React.FC<AttendanceTrackerProps> = ({
       );
     } catch (err: any) {
       onNotify(err.message || 'Could not save attendance', 'error');
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
     }
   };
 
   const handleUntickAttendance = async (date: string) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
     try {
       await api.delete(`/attendance/${date}`);
       setSelectedDate(null);
@@ -101,6 +104,9 @@ export const AttendanceTracker: React.FC<AttendanceTrackerProps> = ({
       onNotify(`Removed attendance mark for ${date}. Workout history untouched.`);
     } catch (err: any) {
       onNotify(err.message || 'Could not remove attendance', 'error');
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
     }
   };
 
@@ -109,9 +115,19 @@ export const AttendanceTracker: React.FC<AttendanceTrackerProps> = ({
     if (existing?.status === 'present') {
       await handleUntickAttendance(date);
     } else {
-      await api.put(`/attendance/${date}`, { status: 'present' });
-      await onRefresh();
-      onNotify(`Marked present for ${date}`);
+      if (busyRef.current) return;
+      busyRef.current = true;
+      setBusy(true);
+      try {
+        await api.put(`/attendance/${date}`, { status: 'present' });
+        await onRefresh();
+        onNotify(`Marked present for ${date}`);
+      } catch (err: any) {
+        onNotify(err.message || 'Could not update attendance', 'error');
+      } finally {
+        busyRef.current = false;
+        setBusy(false);
+      }
     }
   };
 
@@ -334,7 +350,7 @@ export const AttendanceTracker: React.FC<AttendanceTrackerProps> = ({
               </button>
             </div>
 
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               {(
                 [
                   ['present', 'Present ✓'],
@@ -372,7 +388,7 @@ export const AttendanceTracker: React.FC<AttendanceTrackerProps> = ({
                 </label>
               )}
 
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <div>
                 <label className="block text-[11px] text-[#5C6470] dark:text-[#9CA3AF] mb-1">Arrival</label>
                 <input
@@ -438,9 +454,10 @@ export const AttendanceTracker: React.FC<AttendanceTrackerProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 rounded-xl bg-lime-400 hover:bg-lime-300 text-[#0F1114] text-sm font-semibold min-h-[44px] cursor-pointer"
+                  disabled={busy}
+                  className="px-5 py-2.5 rounded-xl bg-lime-400 hover:bg-lime-300 disabled:opacity-50 text-[#0F1114] text-sm font-semibold min-h-[44px] cursor-pointer"
                 >
-                  Save
+                  {busy ? 'Saving...' : 'Save'}
                 </button>
               </div>
             </div>

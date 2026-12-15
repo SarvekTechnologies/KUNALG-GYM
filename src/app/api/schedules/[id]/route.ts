@@ -45,8 +45,6 @@ export async function PATCH(
     let nextExerciseIds = existing.assigned_exercise_ids_json;
     if (assigned_exercise_ids !== undefined) {
       nextExerciseIds = await validateUserExerciseIds(sb, userId, assigned_exercise_ids);
-      // Detach template link so day-specific customized exercises are authoritative
-      nextDayId = null;
     }
 
     if (nextStatus === 'rest') {
@@ -65,8 +63,7 @@ export async function PATCH(
           .eq('user_id', userId)
           .maybeSingle();
         if (day) {
-          // If custom exercise list was explicitly provided, keep day-specific override detached from template
-          nextDayId = assigned_exercise_ids !== undefined ? null : day.id;
+          nextDayId = day.id;
           if (!title) nextTitle = day.name;
           if (!category) nextCat = day.category;
         }
@@ -137,18 +134,24 @@ export async function PATCH(
       if (cfg.cycleSlots.length > 0) {
         let cfgUpdated = false;
         const nextSlots = cfg.cycleSlots.map((slot) => {
+          const updatedSlot = { ...slot };
+          let touched = false;
           if (slot.title.trim().toLowerCase() === targetTitleLower) {
-            cfgUpdated = true;
-            return { ...slot, exerciseIds: nextExerciseIds as string[] };
+            updatedSlot.exerciseIds = nextExerciseIds as string[];
+            if (slot.alternateEnabled && !slot.alternateTitle.trim() && slot.alternateExerciseIds.length === 0) {
+              updatedSlot.alternateExerciseIds = nextExerciseIds as string[];
+            }
+            touched = true;
           }
           if (
             slot.alternateEnabled &&
             slot.alternateTitle.trim().toLowerCase() === targetTitleLower
           ) {
-            cfgUpdated = true;
-            return { ...slot, alternateExerciseIds: nextExerciseIds as string[] };
+            updatedSlot.alternateExerciseIds = nextExerciseIds as string[];
+            touched = true;
           }
-          return slot;
+          if (touched) cfgUpdated = true;
+          return updatedSlot;
         });
         if (cfgUpdated) {
           await saveUserPlannerConfig(sb, userId, { ...cfg, cycleSlots: nextSlots });

@@ -1,6 +1,10 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { jsonError, withAuth } from '@/lib/api-handler';
-import { getLatestCompletedExercisePerformance, uid } from '@/lib/gym-repo';
+import {
+  getLatestCompletedExercisePerformanceMap,
+  getUserRoutineMetaMap,
+  uid,
+} from '@/lib/gym-repo';
 import { getSupabaseAdmin } from '@/lib/supabase-server';
 
 export async function GET(req: NextRequest) {
@@ -36,35 +40,43 @@ export async function GET(req: NextRequest) {
     if (sErr) throw sErr;
     if (dErr) throw dErr;
 
-    const latestCache = new Map<string, any>();
     const uniqueExIds = Array.from(
       new Set<string>((dayExRows || []).map((r: any) => r.exercise_id)),
     );
-    await Promise.all(
-      uniqueExIds.map(async (exId) => {
-        latestCache.set(exId, await getLatestCompletedExercisePerformance(userId, exId));
-      })
-    );
+    const [latestCache, routineMetaMap] = await Promise.all([
+      getLatestCompletedExercisePerformanceMap(userId, uniqueExIds),
+      getUserRoutineMetaMap(sb, userId),
+    ]);
 
-    const enrichedDays = (days || []).map((d: any) => ({
-      ...d,
-      exercises: (dayExRows || [])
-        .filter((de: any) => de.workout_day_id === d.id)
-        .map((de: any) => ({
-          id: de.id,
-          workout_day_id: de.workout_day_id,
-          exercise_id: de.exercise_id,
-          sort_order: de.sort_order,
-          target_sets: de.target_sets,
-          notes: de.notes || '',
-          name: de.exercises.name,
-          category: de.exercises.category,
-          muscle_group: de.exercises.muscle_group,
-          image_url: de.exercises.image_url,
-          exercise_notes: de.exercises.notes || '',
-          latestSession: latestCache.get(de.exercise_id) || null,
-        })),
-    }));
+    const enrichedDays = (days || []).map((d: any) => {
+      const rMeta = routineMetaMap[d.id];
+      return {
+        ...d,
+        estimated_duration_minutes: rMeta?.estimated_duration_minutes ?? null,
+        exercises: (dayExRows || [])
+          .filter((de: any) => de.workout_day_id === d.id)
+          .map((de: any) => {
+            const targetMeta = rMeta?.exercises?.[de.exercise_id];
+            return {
+              id: de.id,
+              workout_day_id: de.workout_day_id,
+              exercise_id: de.exercise_id,
+              sort_order: de.sort_order,
+              target_sets: targetMeta?.target_sets ?? de.target_sets,
+              target_reps: targetMeta?.target_reps ?? null,
+              target_weight: targetMeta?.target_weight ?? null,
+              target_duration_seconds: targetMeta?.target_duration_seconds ?? null,
+              notes: de.notes || targetMeta?.notes || '',
+              name: de.exercises.name,
+              category: de.exercises.category,
+              muscle_group: de.exercises.muscle_group,
+              image_url: de.exercises.image_url,
+              exercise_notes: de.exercises.notes || '',
+              latestSession: latestCache.get(de.exercise_id) || null,
+            };
+          }),
+      };
+    });
 
     const enrichedSplits = (splits || []).map((sp: any) => ({
       ...sp,

@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
-  Award,
   Calendar,
   Check,
   CheckCircle2,
@@ -18,29 +19,74 @@ import {
   X,
 } from "lucide-react";
 import { api, getAuthToken, setAuthToken } from "@/lib/api";
+import {
+  invalidateWorkoutRelatedQueries,
+  queryKeys,
+} from "@/lib/query-client";
 import type {
   AttendanceResponse,
   Exercise,
+  FinishWorkoutResponse,
   HistorySession,
   PersonalRecord,
   ScheduleItem,
   UserProfile,
   UserSettings,
   WorkoutDay,
+  WorkoutMismatchInfo,
   WorkoutSession,
   WorkoutSplit,
 } from "@/types";
-import { ActiveWorkoutMode } from "./ActiveWorkoutMode";
-import { AttendanceTracker } from "./AttendanceTracker";
 import { AuthGate } from "./AuthGate";
-import { CompleteHistory } from "./CompleteHistory";
-import { DietTracker } from "./DietTracker";
 import { HomeDashboard } from "./HomeDashboard";
-import { ProfileSettings } from "./ProfileSettings";
-import { ProgressAnalytics } from "./ProgressAnalytics";
 import { WelcomeScreen } from "./WelcomeScreen";
-import { WorkoutHub } from "./WorkoutHub";
-import { WorkoutPlanner } from "./WorkoutPlanner";
+
+const PanelSkeleton = () => (
+  <div className="space-y-4 py-2">
+    <div className="h-12 w-64 rounded-2xl bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] animate-pulse" />
+    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div className="h-44 rounded-2xl bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] animate-pulse" />
+      <div className="h-44 rounded-2xl bg-white dark:bg-[#13171E] border border-[#E2E5E9] dark:border-[#252B36] animate-pulse" />
+    </div>
+  </div>
+);
+
+const ActiveWorkoutMode = dynamic(
+  () => import("./ActiveWorkoutMode").then((m) => m.ActiveWorkoutMode),
+  { loading: () => <div className="min-h-screen bg-[#0B0D10] p-6"><PanelSkeleton /></div> }
+);
+const WorkoutHub = dynamic(
+  () => import("./WorkoutHub").then((m) => m.WorkoutHub),
+  { loading: () => <PanelSkeleton /> }
+);
+const CompleteHistory = dynamic(
+  () => import("./CompleteHistory").then((m) => m.CompleteHistory),
+  { loading: () => <PanelSkeleton /> }
+);
+const ProgressAnalytics = dynamic(
+  () => import("./ProgressAnalytics").then((m) => m.ProgressAnalytics),
+  { loading: () => <PanelSkeleton /> }
+);
+const ProfileSettings = dynamic(
+  () => import("./ProfileSettings").then((m) => m.ProfileSettings),
+  { loading: () => <PanelSkeleton /> }
+);
+const AttendanceTracker = dynamic(
+  () => import("./AttendanceTracker").then((m) => m.AttendanceTracker),
+  { loading: () => <PanelSkeleton /> }
+);
+const DietTracker = dynamic(
+  () => import("./DietTracker").then((m) => m.DietTracker),
+  { loading: () => <PanelSkeleton /> }
+);
+const WorkoutPlanner = dynamic(
+  () => import("./WorkoutPlanner").then((m) => m.WorkoutPlanner),
+  { loading: () => <PanelSkeleton /> }
+);
+const WorkoutMismatchModal = dynamic(
+  () => import("./WorkoutMismatchModal").then((m) => m.WorkoutMismatchModal),
+  { loading: () => null }
+);
 
 function getTodayDateString(): string {
   const now = new Date();
@@ -49,9 +95,30 @@ function getTodayDateString(): string {
   ).padStart(2, "0")}`;
 }
 
+const WELCOME_SESSION_KEY = "kunal_gym_welcome_dismissed";
+
 type SetupState = null | "env_missing" | "schema_missing" | "permission_denied";
 
+interface ProgressSummaryPayload {
+  personalRecords: PersonalRecord[];
+  totalSessions: number;
+  weeklyFrequency: Array<{
+    session_date: string;
+    sessions_count: number;
+    total_duration: number;
+  }>;
+  lastWorkout: HistorySession | null;
+}
+
+interface SplitsPayload {
+  splits: WorkoutSplit[];
+  standaloneDays: WorkoutDay[];
+  allDays: WorkoutDay[];
+}
+
 export function GymTrackerApp() {
+  const queryClient = useQueryClient();
+
   const [authReady, setAuthReady] = useState(false);
   const [setupState, setSetupState] = useState<SetupState>(null);
   const [setupMessage, setSetupMessage] = useState("");
@@ -59,10 +126,16 @@ export function GymTrackerApp() {
 
   const [user, setUser] = useState<UserProfile | null>(null);
   const [authAccounts, setAuthAccounts] = useState<any[]>([]);
-  const [settings, setSettings] = useState<UserSettings | null>(null);
 
   const [showWelcome, setShowWelcome] = useState(false);
-  const [welcomeDismissed, setWelcomeDismissed] = useState(false);
+  const [welcomeDismissed, setWelcomeDismissed] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    try {
+      return window.sessionStorage.getItem(WELCOME_SESSION_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
 
   const [activeTab, setActiveTab] = useState<
     "home" | "workout" | "history" | "progress" | "profile"
@@ -72,32 +145,8 @@ export function GymTrackerApp() {
     null | "diet" | "attendance" | "planner"
   >(null);
 
-  // Domain Data
-  const [exercises, setExercises] = useState<Exercise[]>([]);
-  const [splits, setSplits] = useState<WorkoutSplit[]>([]);
-  const [standaloneDays, setStandaloneDays] = useState<WorkoutDay[]>([]);
-  const [allDays, setAllDays] = useState<WorkoutDay[]>([]);
-  const [activeSession, setActiveSession] = useState<WorkoutSession | null>(
-    null,
-  );
   const [inWorkoutMode, setInWorkoutMode] = useState(false);
-  const [schedules, setSchedules] = useState<ScheduleItem[]>([]);
-  const [attendance, setAttendance] = useState<AttendanceResponse | null>(null);
-  const [progressSummary, setProgressSummary] = useState<{
-    personalRecords: PersonalRecord[];
-    totalSessions: number;
-    weeklyFrequency: Array<{
-      session_date: string;
-      sessions_count: number;
-      total_duration: number;
-    }>;
-    lastWorkout: HistorySession | null;
-  }>({
-    personalRecords: [],
-    totalSessions: 0,
-    weeklyFrequency: [],
-    lastWorkout: null,
-  });
+  const [pendingMismatch, setPendingMismatch] = useState<WorkoutMismatchInfo | null>(null);
 
   const [prBanner, setPrBanner] = useState<
     Array<{ exerciseName: string; maxWeight: number; reps: number }>
@@ -115,24 +164,125 @@ export function GymTrackerApp() {
   } | null>(null);
   const [plannerInitialDate, setPlannerInitialDate] = useState<string | null>(null);
   const [showStartChooser, setShowStartChooser] = useState(false);
+  const [startingSession, setStartingSession] = useState(false);
 
   const todayDate = getTodayDateString();
+  const userId = user?.id || "";
 
-  const notify = (msg: string, tone: "success" | "error" = "success") => {
+  const notify = useCallback((msg: string, tone: "success" | "error" = "success") => {
     setToast({ msg, tone });
     window.setTimeout(() => {
       setToast((curr) => (curr?.msg === msg ? null : curr));
     }, 3500);
+  }, []);
+
+  // TanStack Queries (enabled once authenticated)
+  const settingsQuery = useQuery({
+    queryKey: queryKeys.settings(userId),
+    queryFn: () => api.get<UserSettings>("/settings"),
+    enabled: Boolean(userId),
+    staleTime: 120_000,
+  });
+
+  const exercisesQuery = useQuery({
+    queryKey: queryKeys.exercises(userId),
+    queryFn: () => api.get<Exercise[]>("/exercises"),
+    enabled: Boolean(userId),
+    staleTime: 60_000,
+  });
+
+  const splitsQuery = useQuery({
+    queryKey: queryKeys.splits(userId),
+    queryFn: () => api.get<SplitsPayload>("/splits"),
+    enabled: Boolean(userId),
+    staleTime: 60_000,
+  });
+
+  const activeSessionQuery = useQuery({
+    queryKey: queryKeys.activeSession(userId),
+    queryFn: () => api.get<WorkoutSession | null>("/sessions/active"),
+    enabled: Boolean(userId),
+    staleTime: 30_000,
+  });
+
+  const schedulesQuery = useQuery({
+    queryKey: queryKeys.schedules(userId),
+    queryFn: () => api.get<ScheduleItem[]>("/schedules"),
+    enabled: Boolean(userId),
+    staleTime: 60_000,
+  });
+
+  const attendanceQuery = useQuery({
+    queryKey: queryKeys.attendance(userId),
+    queryFn: () => api.get<AttendanceResponse>("/attendance"),
+    enabled: Boolean(userId),
+    staleTime: 60_000,
+  });
+
+  const progressSummaryQuery = useQuery({
+    queryKey: queryKeys.progressSummary(userId),
+    queryFn: () => api.get<ProgressSummaryPayload>("/progress-summary"),
+    enabled: Boolean(userId),
+    staleTime: 60_000,
+  });
+
+  const settings = settingsQuery.data ?? null;
+  const exercises = exercisesQuery.data ?? [];
+  const splits = splitsQuery.data?.splits ?? [];
+  const standaloneDays = splitsQuery.data?.standaloneDays ?? [];
+  const allDays = splitsQuery.data?.allDays ?? [];
+  const activeSession = activeSessionQuery.data ?? null;
+  const schedules = schedulesQuery.data ?? [];
+  const attendance = attendanceQuery.data ?? null;
+  const progressSummary: ProgressSummaryPayload = progressSummaryQuery.data ?? {
+    personalRecords: [],
+    totalSessions: 0,
+    weeklyFrequency: [],
+    lastWorkout: null,
   };
 
-  const scrollTopMobile = () => {
+  const dismissWelcome = useCallback(() => {
+    setShowWelcome(false);
+    setWelcomeDismissed(true);
+    if (typeof window !== "undefined") {
+      try {
+        window.sessionStorage.setItem(WELCOME_SESSION_KEY, "1");
+      } catch {
+        // ignore
+      }
+    }
+    if (userId && settings && !settings.dashboard_widgets?.welcomeDismissed) {
+      const nextWidgets = { ...settings.dashboard_widgets, welcomeDismissed: true };
+      queryClient.setQueryData<UserSettings>(queryKeys.settings(userId), {
+        ...settings,
+        dashboard_widgets: nextWidgets,
+      });
+      api
+        .patch<UserSettings>("/settings", { dashboard_widgets: nextWidgets })
+        .then((updated) => {
+          queryClient.setQueryData<UserSettings>(queryKeys.settings(userId), updated);
+        })
+        .catch(() => {});
+    }
+  }, [queryClient, settings, userId]);
+
+  const refreshAllData = useCallback(async () => {
+    if (!userId) return;
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.settings(userId) }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.exercises(userId) }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.splits(userId) }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.activeSession(userId) }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.schedules(userId) }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.attendance(userId) }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.progressSummary(userId) }),
+    ]);
+  }, [queryClient, userId]);
+
+  useEffect(() => {
     if (typeof window !== "undefined") {
       window.scrollTo({ top: 0, behavior: "auto" });
     }
-  };
-
-  useEffect(() => {
-    scrollTopMobile();
   }, [activeTab, subView, inWorkoutMode]);
 
   // Sync theme to documentElement
@@ -151,41 +301,22 @@ export function GymTrackerApp() {
     }
   }, [settings?.theme]);
 
-  const loadAllData = useCallback(async () => {
-    const [s, exs, spData, activeSess, scheds, att, prog] = await Promise.all([
-      api.get<UserSettings>("/settings"),
-      api.get<Exercise[]>("/exercises"),
-      api.get<{
-        splits: WorkoutSplit[];
-        standaloneDays: WorkoutDay[];
-        allDays: WorkoutDay[];
-      }>("/splits"),
-      api.get<WorkoutSession | null>("/sessions/active"),
-      api.get<ScheduleItem[]>("/schedules"),
-      api.get<AttendanceResponse>("/attendance"),
-      api.get<{
-        personalRecords: PersonalRecord[];
-        totalSessions: number;
-        weeklyFrequency: Array<{
-          session_date: string;
-          sessions_count: number;
-          total_duration: number;
-        }>;
-        lastWorkout: HistorySession | null;
-      }>("/progress-summary"),
-    ]);
-
-    setSettings(s);
-    setExercises(exs);
-    setSplits(spData.splits);
-    setStandaloneDays(spData.standaloneDays);
-    setAllDays(spData.allDays);
-    setActiveSession(activeSess);
-    setSchedules(scheds);
-    setAttendance(att);
-    setProgressSummary(prog);
-    return s;
-  }, []);
+  // Show welcome screen once if enabled in settings and not permanently dismissed
+  useEffect(() => {
+    if (
+      settings?.welcome_screen_enabled &&
+      !settings?.dashboard_widgets?.welcomeDismissed &&
+      !welcomeDismissed &&
+      !inWorkoutMode
+    ) {
+      setShowWelcome(true);
+    }
+  }, [
+    settings?.welcome_screen_enabled,
+    settings?.dashboard_widgets?.welcomeDismissed,
+    welcomeDismissed,
+    inWorkoutMode,
+  ]);
 
   const bootstrapApp = useCallback(async () => {
     setRetrying(true);
@@ -210,13 +341,13 @@ export function GymTrackerApp() {
         try {
           const me = await api.get<{ user: UserProfile }>("/auth/me");
           setUser(me.user);
-          const loadedSettings = await loadAllData();
-          if (loadedSettings.welcome_screen_enabled && !welcomeDismissed) {
-            setShowWelcome(true);
-          }
           return;
-        } catch {
-          setAuthToken(null);
+        } catch (err: any) {
+          if (err?.status === 401 || err?.status === 404) {
+            setAuthToken(null);
+          } else {
+            throw err;
+          }
         }
       }
 
@@ -226,17 +357,11 @@ export function GymTrackerApp() {
         );
         setAuthToken(auto.token);
         setUser(auto.user);
-        const loadedSettings = await loadAllData();
-        // Start directly on Dashboard unless Welcome Screen is explicitly enabled
-        if (loadedSettings.welcome_screen_enabled && !welcomeDismissed) {
-          setShowWelcome(true);
-        }
       } catch (err: any) {
         if (err?.code === "SESSION_SECRET_NOT_CONFIGURED") {
           setSetupState("env_missing");
           setSetupMessage(err.message);
         }
-        // Password lock enabled or multiple accounts require selection in AuthGate
       }
     } catch (err: any) {
       if (err?.code === "SUPABASE_NOT_CONFIGURED") {
@@ -251,115 +376,206 @@ export function GymTrackerApp() {
       } else {
         setSetupState("env_missing");
         setSetupMessage(
-          err?.message || "Unable to connect to Supabase database.",
+          err?.message || "Unable to connect to database.",
         );
       }
     } finally {
       setRetrying(false);
       setAuthReady(true);
     }
-  }, [loadAllData, welcomeDismissed]);
+  }, []);
 
   useEffect(() => {
     bootstrapApp();
   }, [bootstrapApp]);
 
-  const handleAuthenticated = async (authedUser: UserProfile) => {
-    setUser(authedUser);
-    const loadedSettings = await loadAllData();
-    if (loadedSettings.welcome_screen_enabled) {
-      setShowWelcome(true);
-    }
-  };
+  const handleAuthenticated = useCallback(
+    async (authedUser: UserProfile) => {
+      queryClient.clear();
+      setUser(authedUser);
+    },
+    [queryClient]
+  );
 
-  const handleSignOut = async () => {
+  const handleSignOut = useCallback(async () => {
     setAuthToken(null);
+    queryClient.clear();
     setUser(null);
     setInWorkoutMode(false);
     setShowWelcome(false);
+    setWelcomeDismissed(false);
+    if (typeof window !== "undefined") {
+      try {
+        window.sessionStorage.removeItem(WELCOME_SESSION_KEY);
+      } catch {
+        // ignore
+      }
+    }
+    setActiveTab("home");
+    setSubView(null);
+    setProgressExerciseId(null);
+    setPendingMismatch(null);
+    setPrBanner([]);
     try {
       const status = await api.get<{ users: any[] }>("/auth/status");
       setAuthAccounts(status.users);
     } catch {
       // ignore
     }
-  };
+  }, [queryClient]);
 
-  const startFreshSession = async (
-    workoutDayId?: string,
-    customName?: string,
-    exerciseIds?: string[],
-    scheduleId?: string,
-  ) => {
-    try {
-      const started = await api.post<WorkoutSession>("/sessions/start", {
-        workoutDayId,
-        scheduleId,
-        customName,
-        exerciseIds,
-        sessionDate: todayDate,
-      });
-      setActiveSession(started);
-      setInWorkoutMode(true);
-      setShowWelcome(false);
-    } catch (err: any) {
-      if (err?.status === 409) {
-        try {
-          const recovered = await api.get<WorkoutSession | null>("/sessions/active");
-          if (recovered) {
-            setActiveSession(recovered);
-            setInWorkoutMode(true);
-            setShowWelcome(false);
-            return;
-          }
-        } catch {
-          // fall through to toast
-        }
+  const toggleTodayAttendanceMutation = useMutation({
+    mutationFn: async (currentlyPresent: boolean) => {
+      if (currentlyPresent) {
+        await api.delete(`/attendance/${todayDate}`);
+        return false;
       }
-      notify(err.message || "Could not start workout session", "error");
-    }
-  };
+      await api.put(`/attendance/${todayDate}`, { status: "present" });
+      return true;
+    },
+    onSuccess: async (markedPresent) => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.attendance(userId) });
+      notify(markedPresent ? "Marked present for today ✓" : "Today attendance unticked");
+    },
+    onError: (err: any) => {
+      notify(err?.message || "Could not update today's attendance", "error");
+    },
+  });
 
-  const handleStartWorkout = async (
-    workoutDayId?: string,
-    customName?: string,
-    exerciseIds?: string[],
-    scheduleId?: string,
-  ) => {
-    if (activeSession) {
-      const hasExplicitTarget = Boolean(
-        scheduleId || workoutDayId || (exerciseIds && exerciseIds.length > 0),
-      );
-      if (!hasExplicitTarget) {
+  const discardSessionMutation = useMutation({
+    mutationFn: async (sessionId: string) => {
+      await api.delete(`/sessions/${sessionId}/discard`);
+    },
+    onSuccess: async () => {
+      queryClient.setQueryData(queryKeys.activeSession(userId), null);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.activeSession(userId) });
+      notify("Unfinished session discarded");
+    },
+    onError: (err: any) => {
+      notify(err?.message || "Could not discard active session", "error");
+    },
+  });
+
+  const startFreshSession = useCallback(
+    async (
+      workoutDayId?: string,
+      customName?: string,
+      exerciseIds?: string[],
+      scheduleId?: string,
+    ) => {
+      if (startingSession) return;
+      setStartingSession(true);
+      try {
+        const started = await api.post<WorkoutSession>("/sessions/start", {
+          workoutDayId,
+          scheduleId,
+          customName,
+          exerciseIds,
+          sessionDate: todayDate,
+        });
+        queryClient.setQueryData(queryKeys.activeSession(userId), started);
         setInWorkoutMode(true);
-        setShowWelcome(false);
+        dismissWelcome();
+      } catch (err: any) {
+        if (err?.status === 409) {
+          try {
+            const recovered = await api.get<WorkoutSession | null>("/sessions/active");
+            if (recovered) {
+              queryClient.setQueryData(queryKeys.activeSession(userId), recovered);
+              setInWorkoutMode(true);
+              dismissWelcome();
+              return;
+            }
+          } catch {
+            // fall through to toast
+          }
+        }
+        notify(err?.message || "Could not start workout session", "error");
+      } finally {
+        setStartingSession(false);
+      }
+    },
+    [dismissWelcome, notify, queryClient, startingSession, todayDate, userId]
+  );
+
+  const handleStartWorkout = useCallback(
+    async (
+      workoutDayId?: string,
+      customName?: string,
+      exerciseIds?: string[],
+      scheduleId?: string,
+    ) => {
+      if (activeSession) {
+        const hasExplicitTarget = Boolean(
+          scheduleId || workoutDayId || (exerciseIds && exerciseIds.length > 0),
+        );
+        if (!hasExplicitTarget) {
+          setInWorkoutMode(true);
+          dismissWelcome();
+          return;
+        }
+
+        const activeHasLoggedSets = activeSession.exercises.some((ex) =>
+          ex.sets.some(
+            (s) => s.weight !== null || s.reps !== null || s.completed === 1,
+          ),
+        );
+
+        if (!activeHasLoggedSets) {
+          try {
+            await api.delete(`/sessions/${activeSession.id}/discard`);
+            queryClient.setQueryData(queryKeys.activeSession(userId), null);
+            await startFreshSession(workoutDayId, customName, exerciseIds, scheduleId);
+            return;
+          } catch {
+            // fall through to prompt
+          }
+        }
+
+        setPendingStartRequest({ workoutDayId, customName, exerciseIds, scheduleId });
         return;
       }
 
-      const activeHasLoggedSets = activeSession.exercises.some((ex) =>
-        ex.sets.some(
-          (s) => s.weight !== null || s.reps !== null || s.completed === 1,
-        ),
-      );
+      await startFreshSession(workoutDayId, customName, exerciseIds, scheduleId);
+    },
+    [activeSession, dismissWelcome, queryClient, startFreshSession, userId]
+  );
 
-      // If current unfinished session has zero logged sets, automatically replace it with the selected Planner/Day workout
-      if (!activeHasLoggedSets) {
-        try {
-          await api.delete(`/sessions/${activeSession.id}/discard`);
-          setActiveSession(null);
-          await startFreshSession(workoutDayId, customName, exerciseIds, scheduleId);
-          return;
-        } catch {
-          // fall through to prompt
-        }
-      }
+  const activeSplit = useMemo(
+    () => splits.find((s) => s.is_active) || splits[0] || null,
+    [splits]
+  );
 
-      setPendingStartRequest({ workoutDayId, customName, exerciseIds, scheduleId });
-      return;
+  const todaySchedules = useMemo(
+    () => schedules.filter((s) => s.scheduled_date === todayDate),
+    [schedules, todayDate]
+  );
+
+  const todaySchedule = useMemo(() => {
+    const plannedList = todaySchedules.filter((s) => s.status === "planned");
+    return (
+      plannedList.find((s) => s.assignedExercises.length > 0) ||
+      plannedList[plannedList.length - 1] ||
+      todaySchedules.find((s) => s.status === "completed") ||
+      todaySchedules[0] ||
+      null
+    );
+  }, [todaySchedules]);
+
+  const upcomingSchedule = useMemo(
+    () =>
+      schedules.find(
+        (s) => s.scheduled_date > todayDate && s.computedStatus === "planned",
+      ) || null,
+    [schedules, todayDate]
+  );
+
+  const todayCompletedWorkout = useMemo(() => {
+    if (progressSummary.lastWorkout?.session_date === todayDate) {
+      return progressSummary.lastWorkout;
     }
-
-    await startFreshSession(workoutDayId, customName, exerciseIds, scheduleId);
-  };
+    return null;
+  }, [progressSummary.lastWorkout, todayDate]);
 
   if (!authReady) {
     return (
@@ -457,7 +673,7 @@ SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
             />
             <span>
               {retrying
-                ? "Checking Supabase Connection..."
+                ? "Checking Database Connection..."
                 : "Check Connection & Launch Dashboard"}
             </span>
           </button>
@@ -472,31 +688,63 @@ SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
     );
   }
 
+  const bootstrapDataError =
+    settingsQuery.error ||
+    exercisesQuery.error ||
+    splitsQuery.error ||
+    schedulesQuery.error ||
+    attendanceQuery.error ||
+    progressSummaryQuery.error;
+
   if (!settings) {
+    if (bootstrapDataError) {
+      return (
+        <div className="min-h-screen bg-[#0F1114] text-[#F4F5F6] flex items-center justify-center p-4">
+          <div className="max-w-md w-full bg-[#171A1F] border border-[#2A2F38] rounded-2xl p-6 text-center space-y-4">
+            <div className="text-base font-bold text-white">
+              Could not load your training log
+            </div>
+            <p className="text-xs text-[#9CA3AF]">
+              {(bootstrapDataError as Error)?.message || "Transient connection error."}
+            </p>
+            <div className="flex items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => refreshAllData()}
+                className="px-4 py-2.5 rounded-xl bg-lime-400 hover:bg-lime-300 text-[#0B0D10] text-xs font-bold cursor-pointer"
+              >
+                Retry Loading
+              </button>
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="px-4 py-2.5 rounded-xl bg-[#222730] text-xs font-semibold cursor-pointer"
+              >
+                Switch Account
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
     return (
-      <div className="min-h-screen bg-[#0F1114] text-[#F4F5F6] flex items-center justify-center">
-        <div className="text-sm text-[#9CA3AF]">Loading training log...</div>
+      <div className="min-h-screen bg-[#0F1114] text-[#F4F5F6] flex items-center justify-center p-4">
+        <div className="w-full max-w-lg space-y-4">
+          <div className="h-24 rounded-2xl bg-[#171A1F] border border-[#252B36] animate-pulse" />
+          <div className="grid grid-cols-2 gap-4">
+            <div className="h-36 rounded-2xl bg-[#171A1F] border border-[#252B36] animate-pulse" />
+            <div className="h-36 rounded-2xl bg-[#171A1F] border border-[#252B36] animate-pulse" />
+          </div>
+          <div className="text-center text-xs text-[#9CA3AF]">
+            Loading your training log...
+          </div>
+        </div>
       </div>
     );
   }
 
-  const activeSplit = splits.find((s) => s.is_active) || splits[0] || null;
-  const todayPlannedList = schedules.filter(
-    (s) => s.scheduled_date === todayDate && s.status === "planned",
-  );
-  const todaySchedule =
-    todayPlannedList.find((s) => s.assignedExercises.length > 0) ||
-    todayPlannedList[todayPlannedList.length - 1] ||
-    schedules.find((s) => s.scheduled_date === todayDate) ||
-    null;
-  const upcomingSchedule =
-    schedules.find(
-      (s) => s.scheduled_date > todayDate && s.computedStatus === "planned",
-    ) || null;
-
   const handleTriggerQuickStart = () => {
-    setWelcomeDismissed(true);
-    setShowWelcome(false);
+    dismissWelcome();
     if (activeSession) {
       setInWorkoutMode(true);
       return;
@@ -523,10 +771,7 @@ SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
         userName={user.name}
         motivationalVisuals={settings.motivational_visuals_enabled}
         todayWorkoutName={todaySchedule?.title || activeSplit?.days[0]?.name}
-        onEnterDashboard={() => {
-          setShowWelcome(false);
-          setWelcomeDismissed(true);
-        }}
+        onEnterDashboard={dismissWelcome}
         onQuickStartWorkout={handleTriggerQuickStart}
       />
     );
@@ -540,20 +785,25 @@ SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
           allExercises={exercises}
           plannedTodayExercises={todaySchedule?.assignedExercises || []}
           settings={settings}
-          onSessionChange={setActiveSession}
-          onFinished={async (newPrs) => {
-            setActiveSession(null);
+          onSessionChange={(updated) => {
+            queryClient.setQueryData(queryKeys.activeSession(userId), updated);
+          }}
+          onFinished={async (res: FinishWorkoutResponse) => {
+            queryClient.setQueryData(queryKeys.activeSession(userId), null);
             setInWorkoutMode(false);
-            await loadAllData();
-            if (newPrs.length > 0 && settings.pr_notifications_enabled) {
-              setPrBanner(newPrs);
+            await invalidateWorkoutRelatedQueries(queryClient, userId);
+            if (res.newPrs.length > 0 && settings.pr_notifications_enabled) {
+              setPrBanner(res.newPrs);
+            }
+            if (res.mismatch) {
+              setPendingMismatch(res.mismatch);
             }
             notify("Workout saved permanently!");
           }}
           onDiscarded={async () => {
-            setActiveSession(null);
+            queryClient.setQueryData(queryKeys.activeSession(userId), null);
             setInWorkoutMode(false);
-            await loadAllData();
+            await invalidateWorkoutRelatedQueries(queryClient, userId);
             notify("Unfinished workout discarded");
           }}
           onMinimize={() => setInWorkoutMode(false)}
@@ -590,6 +840,44 @@ SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
     { id: "profile", label: "Profile", icon: <User className="w-5 h-5" /> },
   ];
 
+  const handleOpenMismatchForToday = () => {
+    if (
+      !todaySchedule ||
+      todaySchedule.computedStatus !== "planned" ||
+      !todayCompletedWorkout
+    ) {
+      return;
+    }
+    const matchingUpcoming = schedules.find(
+      (s) =>
+        s.scheduled_date > todayDate &&
+        s.status === "planned" &&
+        s.title.trim().toLowerCase() ===
+          todayCompletedWorkout.workout_day_name.trim().toLowerCase()
+    );
+    setPendingMismatch({
+      scheduleId: todaySchedule.id,
+      scheduledDate: todaySchedule.scheduled_date,
+      plannedTitle: todaySchedule.title,
+      plannedCategory: todaySchedule.category,
+      plannedWorkoutDayId: todaySchedule.workout_day_id,
+      plannedExerciseCount: todaySchedule.assignedExercises.length,
+      performedSessionId: todayCompletedWorkout.id,
+      performedTitle: todayCompletedWorkout.workout_day_name,
+      performedCategory: todayCompletedWorkout.category,
+      performedWorkoutDayId: todayCompletedWorkout.workout_day_id,
+      performedExerciseIds: todayCompletedWorkout.exercises.map((e) => e.exercise_id),
+      performedExerciseNames: todayCompletedWorkout.exercises.map((e) => e.exercise_name),
+      matchingUpcomingSchedule: matchingUpcoming
+        ? {
+            id: matchingUpcoming.id,
+            scheduled_date: matchingUpcoming.scheduled_date,
+            title: matchingUpcoming.title,
+          }
+        : null,
+    });
+  };
+
   return (
     <div className="min-h-screen overflow-x-clip bg-[#F8F9FA] dark:bg-[#0B0D10] text-[#111315] dark:text-[#F4F5F6] pb-24 md:pb-10">
       <header className="sticky top-0 z-30 pt-safe bg-white/95 dark:bg-[#111419]/95 backdrop-blur-md border-b border-[#E2E5E9] dark:border-[#232832]">
@@ -614,6 +902,9 @@ SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
                 <button
                   key={item.id}
                   onClick={() => {
+                    if (item.id === "progress" && activeTab !== "progress") {
+                      setProgressExerciseId(null);
+                    }
                     setActiveTab(item.id);
                     setSubView(null);
                   }}
@@ -638,7 +929,8 @@ SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
             </span>
             <button
               onClick={handleTriggerQuickStart}
-              className={`inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl text-xs font-bold transition-colors whitespace-nowrap shrink-0 min-h-[40px] cursor-pointer ${
+              disabled={startingSession}
+              className={`inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl text-xs font-bold transition-colors whitespace-nowrap shrink-0 min-h-[40px] cursor-pointer disabled:opacity-60 ${
                 activeSession
                   ? "bg-orange-500 hover:bg-orange-400 text-[#0B0D10] shadow-sm shadow-orange-500/20"
                   : "bg-lime-400 hover:bg-lime-300 text-[#0B0D10] shadow-sm shadow-lime-400/20"
@@ -655,6 +947,21 @@ SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
       </header>
 
       <main className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-5 sm:space-y-6">
+        {bootstrapDataError && (
+          <div className="bg-red-500/10 border border-red-500/35 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="text-red-700 dark:text-red-300 font-medium">
+              Sync warning: {(bootstrapDataError as Error)?.message || "Some data could not refresh."}
+            </span>
+            <button
+              type="button"
+              onClick={() => refreshAllData()}
+              className="px-3 py-1.5 rounded-lg bg-red-500 text-white font-semibold cursor-pointer"
+            >
+              Retry Sync
+            </button>
+          </div>
+        )}
+
         {activeSession && !inWorkoutMode && (
           <div className="bg-orange-500/10 border border-orange-500/40 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -668,14 +975,11 @@ SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
             </div>
             <div className="flex items-center gap-2">
               <button
-                onClick={async () => {
-                  await api.delete(`/sessions/${activeSession.id}/discard`);
-                  setActiveSession(null);
-                  notify("Unfinished session discarded");
-                }}
-                className="px-3.5 py-2 rounded-xl text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-500/10 min-h-[40px] cursor-pointer"
+                disabled={discardSessionMutation.isPending}
+                onClick={() => discardSessionMutation.mutate(activeSession.id)}
+                className="px-3.5 py-2 rounded-xl text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-500/10 min-h-[40px] cursor-pointer disabled:opacity-50"
               >
-                Discard
+                {discardSessionMutation.isPending ? "Discarding..." : "Discard"}
               </button>
               <button
                 onClick={() => setInWorkoutMode(true)}
@@ -716,6 +1020,7 @@ SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
 
         {subView === "diet" ? (
           <DietTracker
+            userId={userId}
             todayDate={todayDate}
             settings={settings}
             onBack={() => setSubView(null)}
@@ -724,10 +1029,9 @@ SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
         ) : subView === "attendance" ? (
           <AttendanceTracker
             attendance={attendance}
+            schedules={schedules}
             todayDate={todayDate}
-            onRefresh={async () => {
-              await loadAllData();
-            }}
+            onRefresh={refreshAllData}
             onBack={() => setSubView(null)}
             onNotify={notify}
           />
@@ -735,6 +1039,8 @@ SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
           <WorkoutPlanner
             allDays={allDays}
             exercises={exercises}
+            schedules={schedules}
+            schedulesLoading={schedulesQuery.isLoading}
             settings={settings}
             todayDate={todayDate}
             initialEditDate={plannerInitialDate}
@@ -746,10 +1052,10 @@ SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
                 sched.id,
               )
             }
-            onRefresh={async () => {
-              await loadAllData();
+            onRefresh={refreshAllData}
+            onSettingsUpdated={(updated) => {
+              queryClient.setQueryData(queryKeys.settings(userId), updated);
             }}
-            onSettingsUpdated={setSettings}
             onBack={() => {
               setSubView(null);
               setPlannerInitialDate(null);
@@ -763,8 +1069,10 @@ SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
             activeSession={activeSession}
             activeSplit={activeSplit}
             todaySchedule={todaySchedule}
+            todayCompletedWorkout={todayCompletedWorkout}
             upcomingSchedule={upcomingSchedule}
             attendance={attendance}
+            attendanceTogglePending={toggleTodayAttendanceMutation.isPending}
             exerciseLibrary={exercises}
             totalSessions={progressSummary.totalSessions}
             lastWorkout={progressSummary.lastWorkout}
@@ -775,22 +1083,15 @@ SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
               handleStartWorkout(dayId, customName, exIds, schedId)
             }
             onResumeWorkout={() => setInWorkoutMode(true)}
-            onToggleTodayAttendance={async () => {
+            onResolveMismatch={handleOpenMismatchForToday}
+            onToggleTodayAttendance={() => {
               const isPresent =
                 attendance?.records.find((r) => r.date === todayDate)
                   ?.status === "present";
-              if (isPresent) {
-                await api.delete(`/attendance/${todayDate}`);
-                notify("Today attendance unticked");
-              } else {
-                await api.put(`/attendance/${todayDate}`, {
-                  status: "present",
-                });
-                notify("Marked present for today ✓");
-              }
-              await loadAllData();
+              toggleTodayAttendanceMutation.mutate(isPresent);
             }}
             onNavigateTab={(t) => {
+              if (t === "progress") setProgressExerciseId(null);
               setActiveTab(t);
               setSubView(null);
             }}
@@ -819,9 +1120,8 @@ SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
             standaloneDays={standaloneDays}
             allDays={allDays}
             exercises={exercises}
-            onRefresh={async () => {
-              await loadAllData();
-            }}
+            todayDate={todayDate}
+            onRefresh={refreshAllData}
             onStartWorkout={(dayId, customName, exIds) =>
               handleStartWorkout(dayId, customName, exIds)
             }
@@ -829,14 +1129,14 @@ SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
           />
         ) : activeTab === "history" ? (
           <CompleteHistory
+            userId={userId}
             exercises={exercises}
-            onDataChanged={async () => {
-              await loadAllData();
-            }}
+            onDataChanged={refreshAllData}
             onNotify={notify}
           />
         ) : activeTab === "progress" ? (
           <ProgressAnalytics
+            userId={userId}
             exercises={exercises}
             personalRecords={progressSummary.personalRecords}
             weeklyFrequency={progressSummary.weeklyFrequency}
@@ -848,10 +1148,10 @@ SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
             user={user}
             settings={settings}
             onUserUpdated={setUser}
-            onSettingsUpdated={setSettings}
-            onDataRestored={async () => {
-              await loadAllData();
+            onSettingsUpdated={(updated) => {
+              queryClient.setQueryData(queryKeys.settings(userId), updated);
             }}
+            onDataRestored={refreshAllData}
             onSignOut={handleSignOut}
             onShowWelcome={() => setShowWelcome(true)}
             onNotify={notify}
@@ -870,6 +1170,9 @@ SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
               <button
                 key={item.id}
                 onClick={() => {
+                  if (item.id === "progress" && activeTab !== "progress") {
+                    setProgressExerciseId(null);
+                  }
                   setActiveTab(item.id);
                   setSubView(null);
                 }}
@@ -880,7 +1183,7 @@ SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
                 }`}
               >
                 {item.icon}
-                <span className="text-[11px] tracking-tight whitespace-nowrap">
+                <span className="text-[10px] sm:text-[11px] tracking-tight whitespace-nowrap">
                   {item.label}
                 </span>
               </button>
@@ -888,6 +1191,27 @@ SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
           })}
         </div>
       </nav>
+
+      {pendingMismatch && (
+        <WorkoutMismatchModal
+          mismatch={pendingMismatch}
+          onResolved={async ({ message, startPlannedAfter }) => {
+            const targetMismatch = pendingMismatch;
+            setPendingMismatch(null);
+            await invalidateWorkoutRelatedQueries(queryClient, userId);
+            notify(message);
+            if (startPlannedAfter) {
+              await handleStartWorkout(
+                targetMismatch.plannedWorkoutDayId || undefined,
+                targetMismatch.plannedTitle,
+                undefined,
+                targetMismatch.scheduleId,
+              );
+            }
+          }}
+          onClose={() => setPendingMismatch(null)}
+        />
+      )}
 
       {pendingStartRequest && activeSession && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
@@ -920,7 +1244,10 @@ SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
                             initialSets: 3,
                           },
                         );
-                        setActiveSession(updated);
+                        queryClient.setQueryData(
+                          queryKeys.activeSession(userId),
+                          updated,
+                        );
                         setPendingStartRequest(null);
                         setInWorkoutMode(true);
                         notify("Added planned exercises to your active workout");
@@ -940,7 +1267,7 @@ SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
                   setPendingStartRequest(null);
                   try {
                     await api.delete(`/sessions/${activeSession.id}/discard`);
-                    setActiveSession(null);
+                    queryClient.setQueryData(queryKeys.activeSession(userId), null);
                     await startFreshSession(
                       req.workoutDayId,
                       req.customName,
@@ -984,13 +1311,15 @@ SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
               <div>
                 <h3 className="font-display text-xl font-bold">Start Today&apos;s Workout</h3>
                 <p className="text-xs text-[#5C6470] dark:text-[#9CA3AF] mt-1">
-                  {todaySchedule?.computedStatus === "planned"
-                    ? `Your planned workout "${todaySchedule.title}" does not have exercises assigned yet.`
-                    : todaySchedule?.computedStatus === "rest"
-                      ? "Today is scheduled as a Rest & Recovery Day."
-                      : todaySchedule?.computedStatus === "missed"
-                        ? "Today was marked Absent and shifted in your Planner."
-                        : "Pick exercises in the Planner or choose a workout day below."}
+                  {todaySchedule?.computedStatus === "completed"
+                    ? `Today's scheduled workout "${todaySchedule.title}" is already completed! Start an extra session below if desired.`
+                    : todaySchedule?.computedStatus === "planned"
+                      ? `Your planned workout "${todaySchedule.title}" does not have exercises assigned yet.`
+                      : todaySchedule?.computedStatus === "rest"
+                        ? "Today is scheduled as a Rest & Recovery Day."
+                        : todaySchedule?.computedStatus === "missed"
+                          ? "Today was marked Absent and shifted in your Planner."
+                          : "Pick exercises in the Planner or choose a workout day below."}
                 </p>
               </div>
               <button
@@ -1042,6 +1371,31 @@ SESSION_SECRET="YOUR_RANDOM_SESSION_SECRET"`}
                   <Play className="w-3.5 h-3.5 text-lime-500 shrink-0 fill-current" />
                 </button>
               )}
+
+              {standaloneDays
+                .filter((d) => d.exercises.length > 0)
+                .slice(0, 4)
+                .map((d) => (
+                  <button
+                    key={d.id}
+                    type="button"
+                    onClick={() => {
+                      setShowStartChooser(false);
+                      handleStartWorkout(d.id, d.name, d.exercises.map((e) => e.exercise_id));
+                    }}
+                    className="w-full py-2.5 px-4 rounded-xl bg-lime-400/5 border border-lime-500/25 hover:border-lime-500/50 text-left flex items-center justify-between gap-2 cursor-pointer"
+                  >
+                    <div>
+                      <div className="text-xs font-semibold text-[#111315] dark:text-white">
+                        Routine: {d.name}
+                      </div>
+                      <div className="text-[11px] text-[#5C6470] dark:text-[#9CA3AF]">
+                        {d.exercises.length} exercises
+                      </div>
+                    </div>
+                    <Play className="w-3.5 h-3.5 text-lime-500 shrink-0" />
+                  </button>
+                ))}
 
               {((activeSplit?.days?.length ? activeSplit.days : allDays) || [])
                 .filter((d) => d.exercises.length > 0)

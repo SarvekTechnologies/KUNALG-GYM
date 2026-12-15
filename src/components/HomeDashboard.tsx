@@ -1,10 +1,12 @@
 'use client';
 
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
+  AlertCircle,
   Award,
   Calendar,
   Check,
+  CheckCircle2,
   ChevronRight,
   Clock,
   Flame,
@@ -37,8 +39,10 @@ interface HomeDashboardProps {
   activeSession: WorkoutSession | null;
   activeSplit: WorkoutSplit | null;
   todaySchedule: ScheduleItem | null;
+  todayCompletedWorkout?: HistorySession | null;
   upcomingSchedule: ScheduleItem | null;
   attendance: AttendanceResponse | null;
+  attendanceTogglePending?: boolean;
   exerciseLibrary: Exercise[];
   totalSessions: number;
   lastWorkout: HistorySession | null;
@@ -52,6 +56,7 @@ interface HomeDashboardProps {
     exerciseIds?: string[]
   ) => void;
   onResumeWorkout: () => void;
+  onResolveMismatch?: () => void;
   onToggleTodayAttendance: () => void;
   onNavigateTab: (tab: 'home' | 'workout' | 'history' | 'progress' | 'profile') => void;
   onOpenExerciseProgress?: (exerciseId: string) => void;
@@ -72,14 +77,16 @@ function getLast7Days(todayStr: string): Array<{ date: string; label: string }> 
   return days;
 }
 
-export const HomeDashboard: React.FC<HomeDashboardProps> = ({
+export const HomeDashboard: React.FC<HomeDashboardProps> = React.memo(({
   user,
   settings,
   activeSession,
   activeSplit,
   todaySchedule,
+  todayCompletedWorkout = null,
   upcomingSchedule,
   attendance,
+  attendanceTogglePending = false,
   exerciseLibrary,
   totalSessions,
   lastWorkout,
@@ -88,6 +95,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   todayDate,
   onStartWorkout,
   onResumeWorkout,
+  onResolveMismatch,
   onToggleTodayAttendance,
   onNavigateTab,
   onOpenExerciseProgress,
@@ -98,10 +106,16 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   const todayAtt = attendance?.records.find((r) => r.date === todayDate);
   const isPresentToday = todayAtt?.status === 'present';
   const defaultDay = activeSplit?.days[0];
-  const splitDaysWithExercises = (activeSplit?.days || []).filter((d) => d.exercises.length > 0);
+  const splitDaysWithExercises = useMemo(
+    () => (activeSplit?.days || []).filter((d) => d.exercises.length > 0),
+    [activeSplit?.days]
+  );
   const fallbackDay = splitDaysWithExercises[0] || defaultDay || null;
   const fallbackUpcoming =
     upcomingSchedule && upcomingSchedule.assignedExercises.length > 0 ? upcomingSchedule : null;
+  const isCompletedToday =
+    todaySchedule?.computedStatus === 'completed' ||
+    (!todaySchedule && Boolean(todayCompletedWorkout));
   const isPlannedToday = todaySchedule?.computedStatus === 'planned';
   const plannedWithExercises = Boolean(
     isPlannedToday && todaySchedule && todaySchedule.assignedExercises.length > 0
@@ -114,6 +128,10 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
     else onOpenSubView('planner');
   };
   const handleSmartPrimaryStart = () => {
+    if (isCompletedToday) {
+      onNavigateTab('history');
+      return;
+    }
     if (plannedWithExercises && todaySchedule) {
       onStartWorkout(
         todaySchedule.workout_day_id || undefined,
@@ -142,16 +160,30 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
     }
     openTodayPlanner();
   };
-  const primaryStartLabel = plannedWithExercises && todaySchedule
-    ? `Start ${todaySchedule.title}`
-    : plannedEmpty
-      ? "Plan Today's Exercises"
-      : todaySchedule?.computedStatus === 'missed' && fallbackUpcoming
-        ? `Start ${fallbackUpcoming.title}`
-        : fallbackDay
-          ? `Start ${fallbackDay.name}`
-          : "Plan Today's Exercises";
-  const last7 = getLast7Days(todayDate);
+  const primaryStartLabel = isCompletedToday
+    ? 'Completed Today · View Log'
+    : plannedWithExercises && todaySchedule
+      ? `Start ${todaySchedule.title}`
+      : plannedEmpty
+        ? "Plan Today's Exercises"
+        : todaySchedule?.computedStatus === 'missed' && fallbackUpcoming
+          ? `Start ${fallbackUpcoming.title}`
+          : fallbackDay
+            ? `Start ${fallbackDay.name}`
+            : "Plan Today's Exercises";
+  const last7 = useMemo(() => getLast7Days(todayDate), [todayDate]);
+  const exerciseLookup = useMemo(
+    () => new Map(exerciseLibrary.map((item) => [item.id, item])),
+    [exerciseLibrary]
+  );
+  const freqMap = useMemo(
+    () => new Map(weeklyFrequency.map((f) => [f.session_date, f.sessions_count])),
+    [weeklyFrequency]
+  );
+  const validPersonalRecords = useMemo(
+    () => personalRecords.filter((pr) => pr.reps_at_max_weight > 0),
+    [personalRecords]
+  );
   const renderFallbackActions = (blankCustomName?: string, blankSchedId?: string, includeSplitPills = true) => (
     <div className="flex flex-wrap items-center gap-2">
       <button
@@ -189,9 +221,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
       </button>
     </div>
   );
-  const freqMap = new Map(weeklyFrequency.map((f) => [f.session_date, f.sessions_count]));
-
-  const validPersonalRecords = personalRecords.filter((pr) => pr.reps_at_max_weight > 0);
+  const _legacyFreqPlaceholder = null;
 
   return (
     <div className="space-y-6">
@@ -241,6 +271,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               >
                 {plannedEmpty ? (
                   <Calendar className="w-4 h-4 shrink-0" />
+                ) : isCompletedToday ? (
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
                 ) : (
                   <Play className="w-4 h-4 fill-current shrink-0" />
                 )}
@@ -270,9 +302,11 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                           : todaySchedule.computedStatus === 'completed'
                             ? `${todaySchedule.title} ✓`
                             : todaySchedule.title
-                      : defaultDay
-                        ? defaultDay.name
-                        : 'Open Workout Session'}
+                      : todayCompletedWorkout
+                        ? `${todayCompletedWorkout.workout_day_name} ✓`
+                        : defaultDay
+                          ? defaultDay.name
+                          : 'Open Workout Session'}
                   </h2>
                 </div>
                 <div className="flex items-center gap-3 shrink-0 -mx-2 sm:mx-0">
@@ -291,6 +325,25 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 </div>
               </div>
 
+              {isPlannedToday && todayCompletedWorkout && onResolveMismatch && (
+                <div className="mb-4 p-3 rounded-xl bg-amber-500/10 border border-amber-500/35 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div className="flex items-start gap-2 text-xs text-amber-800 dark:text-amber-200">
+                    <AlertCircle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+                    <span>
+                      You completed <strong>{todayCompletedWorkout.workout_day_name}</strong> today while{' '}
+                      <strong>{todaySchedule?.title}</strong> is still planned.
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onResolveMismatch}
+                    className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#0B0D10] text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    Resolve / Reschedule
+                  </button>
+                </div>
+              )}
+
               {todaySchedule?.computedStatus === 'rest' ? (
                 <div className="space-y-3 mb-4">
                   <p className="text-sm text-[#5C6470] dark:text-[#9CA3AF]">
@@ -305,6 +358,45 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                   </p>
                   {renderFallbackActions()}
                 </div>
+              ) : isCompletedToday ? (
+                <div className="space-y-3 mb-4">
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-lime-400/15 text-lime-700 dark:text-lime-400 text-xs font-bold">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>Completed Today — Logged in Workout History</span>
+                  </div>
+                  {todayCompletedWorkout && todayCompletedWorkout.exercises.length > 0 ? (
+                    <div className="divide-y divide-[#E2E5E9] dark:divide-[#212630]">
+                      {todayCompletedWorkout.exercises.map((ex) => {
+                        const stats = computeExerciseSetStats(ex.sets);
+                        return (
+                          <div key={ex.id} className="py-2 flex items-center justify-between gap-3 text-sm">
+                            <span className="font-semibold text-[#111315] dark:text-[#F4F5F6] truncate">
+                              {ex.exercise_name}
+                            </span>
+                            <span className="font-mono tabular-nums text-xs text-[#5C6470] dark:text-[#D1D5DB] shrink-0">
+                              {stats.bestSet
+                                ? `${stats.bestSet.weight ?? 0} kg × ${stats.bestSet.reps ?? 0}`
+                                : `${stats.totalSets} sets`}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : todaySchedule && todaySchedule.assignedExercises.length > 0 ? (
+                    <div className="divide-y divide-[#E2E5E9] dark:divide-[#212630]">
+                      {todaySchedule.assignedExercises.map((ex, i) => (
+                        <div key={ex.id || i} className="py-2 flex items-center justify-between gap-3 text-sm">
+                          <span className="font-semibold text-[#111315] dark:text-[#F4F5F6] truncate">
+                            {ex.name}
+                          </span>
+                          <span className="text-xs text-lime-700 dark:text-lime-400 font-semibold shrink-0">
+                            Done ✓
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
               ) : (
                 <div className="divide-y divide-[#E2E5E9] dark:divide-[#212630] mb-5">
                   {(todaySchedule
@@ -313,7 +405,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                   ).map((ex, i) => {
                     const exerciseId =
                       'exercise_id' in ex && typeof ex.exercise_id === 'string' ? ex.exercise_id : ex.id;
-                    const libEntry = exerciseLibrary.find((item) => item.id === exerciseId);
+                    const libEntry = exerciseLookup.get(exerciseId);
                     const previous = libEntry?.latestSession;
                     const previousSets = previous?.sets
                       .filter(isValidPerformanceSet)
@@ -376,27 +468,47 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               <div className="text-xs text-[#5C6470] dark:text-[#9CA3AF]">
                 {activeSplit ? `${activeSplit.name} · ${activeSplit.days.length} days` : 'Ready when you are'}
               </div>
-              <button
-                onClick={() => {
-                  if (activeSession) {
-                    onResumeWorkout();
-                  } else {
-                    handleSmartPrimaryStart();
-                  }
-                }}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-lime-400 hover:bg-lime-300 text-[#0B0D10] font-bold text-sm px-4 py-2.5 rounded-xl transition-colors min-h-[44px] cursor-pointer"
-              >
-                {activeSession ? (
-                  <Play className="w-4 h-4 fill-current shrink-0" />
-                ) : plannedEmpty ? (
-                  <Calendar className="w-4 h-4 shrink-0" />
-                ) : (
-                  <Play className="w-4 h-4 fill-current shrink-0" />
-                )}
-                <span className="truncate">
-                  {activeSession ? 'Resume Session' : primaryStartLabel}
-                </span>
-              </button>
+              {isCompletedToday && !activeSession ? (
+                <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('history')}
+                    className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 bg-[#E2E5E9] dark:bg-[#1E242E] hover:bg-[#D5DAE0] dark:hover:bg-[#28303C] text-[#111315] dark:text-white font-semibold text-xs px-4 py-2.5 rounded-xl min-h-[42px] cursor-pointer"
+                  >
+                    <span>View Log</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onStartWorkout(undefined, undefined, 'Extra Workout')}
+                    className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 bg-lime-400 hover:bg-lime-300 text-[#0B0D10] font-bold text-xs px-4 py-2.5 rounded-xl min-h-[42px] cursor-pointer"
+                  >
+                    <PlusIconFallback />
+                    <span>Log Extra</span>
+                  </button>
+                </div>
+              ) : (
+                <button
+                  onClick={() => {
+                    if (activeSession) {
+                      onResumeWorkout();
+                    } else {
+                      handleSmartPrimaryStart();
+                    }
+                  }}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-lime-400 hover:bg-lime-300 text-[#0B0D10] font-bold text-sm px-4 py-2.5 rounded-xl transition-colors min-h-[44px] cursor-pointer"
+                >
+                  {activeSession ? (
+                    <Play className="w-4 h-4 fill-current shrink-0" />
+                  ) : plannedEmpty ? (
+                    <Calendar className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <Play className="w-4 h-4 fill-current shrink-0" />
+                  )}
+                  <span className="truncate">
+                    {activeSession ? 'Resume Session' : primaryStartLabel}
+                  </span>
+                </button>
+              )}
             </div>
           </section>
         )}
@@ -416,23 +528,23 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 </button>
               </div>
 
-              <div className="grid grid-cols-3 gap-2 sm:gap-3 mb-5">
-                <div className="p-2.5 sm:p-3 rounded-xl bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#E2E5E9] dark:border-[#212630]">
-                  <div className="text-[11px] sm:text-xs text-[#5C6470] dark:text-[#9CA3AF]">Sessions</div>
-                  <div className="font-mono tabular-nums text-xl sm:text-2xl font-bold text-[#111315] dark:text-white mt-1">
+              <div className="grid grid-cols-3 gap-1.5 sm:gap-3 mb-5">
+                <div className="p-2 sm:p-3 rounded-xl bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#E2E5E9] dark:border-[#212630] min-w-0">
+                  <div className="text-[10px] sm:text-xs text-[#5C6470] dark:text-[#9CA3AF] truncate">Sessions</div>
+                  <div className="font-mono tabular-nums text-lg sm:text-2xl font-bold text-[#111315] dark:text-white mt-1 truncate">
                     {totalSessions}
                   </div>
                 </div>
-                <div className="p-2.5 sm:p-3 rounded-xl bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#E2E5E9] dark:border-[#212630]">
-                  <div className="text-[11px] sm:text-xs text-[#5C6470] dark:text-[#9CA3AF]">Streak</div>
-                  <div className="font-mono tabular-nums text-xl sm:text-2xl font-bold text-orange-600 dark:text-orange-400 mt-1 flex items-center gap-1">
-                    <span>{attendance?.stats.currentStreak ?? 0}d</span>
-                    <Flame className="w-4 h-4 shrink-0" />
+                <div className="p-2 sm:p-3 rounded-xl bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#E2E5E9] dark:border-[#212630] min-w-0">
+                  <div className="text-[10px] sm:text-xs text-[#5C6470] dark:text-[#9CA3AF] truncate">Streak</div>
+                  <div className="font-mono tabular-nums text-lg sm:text-2xl font-bold text-orange-600 dark:text-orange-400 mt-1 flex items-center gap-1 min-w-0">
+                    <span className="truncate">{attendance?.stats.currentStreak ?? 0}d</span>
+                    <Flame className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                   </div>
                 </div>
-                <div className="p-2.5 sm:p-3 rounded-xl bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#E2E5E9] dark:border-[#212630]">
-                  <div className="text-[11px] sm:text-xs text-[#5C6470] dark:text-[#9CA3AF]">Visits</div>
-                  <div className="font-mono tabular-nums text-xl sm:text-2xl font-bold text-[#111315] dark:text-white mt-1">
+                <div className="p-2 sm:p-3 rounded-xl bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#E2E5E9] dark:border-[#212630] min-w-0">
+                  <div className="text-[10px] sm:text-xs text-[#5C6470] dark:text-[#9CA3AF] truncate">Visits</div>
+                  <div className="font-mono tabular-nums text-lg sm:text-2xl font-bold text-[#111315] dark:text-white mt-1 truncate">
                     {attendance?.stats.totalVisits ?? 0}
                   </div>
                 </div>
@@ -454,14 +566,21 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               </div>
               <button
                 onClick={onToggleTodayAttendance}
-                className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold transition-colors min-h-[44px] whitespace-nowrap shrink-0 cursor-pointer ${
+                disabled={attendanceTogglePending}
+                className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold transition-colors min-h-[44px] whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60 ${
                   isPresentToday
                     ? 'bg-lime-400 text-[#0B0D10] hover:bg-lime-300'
                     : 'bg-[#F1F3F5] dark:bg-[#1E242E] text-[#111315] dark:text-white hover:bg-[#E2E5E9] dark:hover:bg-[#28303C]'
                 }`}
               >
                 <Check className="w-4 h-4" />
-                <span>{isPresentToday ? 'Present' : 'Mark Present'}</span>
+                <span>
+                  {attendanceTogglePending
+                    ? 'Updating...'
+                    : isPresentToday
+                      ? 'Present'
+                      : 'Mark Present'}
+                </span>
               </button>
             </div>
           </section>
@@ -739,4 +858,6 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
       )}
     </div>
   );
-};
+});
+
+const PlusIconFallback = () => <Play className="w-3.5 h-3.5 fill-current shrink-0" />;

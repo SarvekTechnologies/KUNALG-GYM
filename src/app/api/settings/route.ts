@@ -2,7 +2,9 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { jsonError, withAuth } from '@/lib/api-handler';
 import {
   formatSettingsRow,
+  mergeDashboardWidgetsJson,
   normalizePlannerConfig,
+  parseRawDashboardWidgets,
   pickDashboardWidgets,
 } from '@/lib/gym-repo';
 import { getSupabaseAdmin } from '@/lib/supabase-server';
@@ -39,10 +41,7 @@ export async function PATCH(req: NextRequest) {
       return Number.isFinite(n) && n >= min && n <= max ? Math.round(n) : fallback;
     };
 
-    const currentRawWidgets =
-      typeof current.dashboard_widgets_json === 'string'
-        ? JSON.parse(current.dashboard_widgets_json || '{}')
-        : current.dashboard_widgets_json || {};
+    const currentRawWidgets = parseRawDashboardWidgets(current.dashboard_widgets_json);
 
     const nextWidgets = pickDashboardWidgets(
       b.dashboard_widgets && typeof b.dashboard_widgets === 'object'
@@ -69,10 +68,10 @@ export async function PATCH(req: NextRequest) {
       min_comparison_reps: toPosInt(b.min_comparison_reps, current.min_comparison_reps, 0, 100),
       attendance_auto_on_workout: toBool(b.attendance_auto_on_workout, current.attendance_auto_on_workout),
       location_checkin_enabled: toBool(b.location_checkin_enabled, current.location_checkin_enabled),
-      dashboard_widgets_json: {
-        ...nextWidgets,
-        __planner_config: nextPlannerConfig,
-      },
+      dashboard_widgets_json: mergeDashboardWidgetsJson(currentRawWidgets, {
+        widgets: nextWidgets,
+        plannerConfig: nextPlannerConfig,
+      }),
       daily_protein_target: toPosInt(b.daily_protein_target, current.daily_protein_target, 10, 1000),
       daily_calorie_target: toPosInt(b.daily_calorie_target, current.daily_calorie_target, 500, 15000),
       daily_carbs_target: toPosInt(b.daily_carbs_target, current.daily_carbs_target, 0, 2000),

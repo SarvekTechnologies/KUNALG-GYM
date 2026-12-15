@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { jsonError, withAuth } from '@/lib/api-handler';
+import { saveSessionLinkMeta } from '@/lib/gym-repo';
 import { getSupabaseAdmin } from '@/lib/supabase-server';
 
 export async function DELETE(req: NextRequest, context: { params: Promise<{ id: string }> }) {
@@ -17,6 +18,7 @@ export async function DELETE(req: NextRequest, context: { params: Promise<{ id: 
     if (!sess) return jsonError('Active session not found', 404);
 
     await sb.from('workout_sessions').delete().eq('id', id).eq('user_id', userId);
+    await saveSessionLinkMeta(sb, userId, id, null);
     return NextResponse.json({ discarded: true });
   });
 }

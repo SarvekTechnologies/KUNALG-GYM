@@ -1,5 +1,39 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { getLocalDatabaseClient } from './local-database';
+import { getLocalDatabaseClient, runLocalTransaction } from './local-database';
+
+const globalForLocks = globalThis as typeof globalThis & {
+  __kunalGymUserLocks?: Map<string, Promise<void>>;
+};
+
+export async function withUserLock<T>(userId: string, fn: () => Promise<T>): Promise<T> {
+  if (!globalForLocks.__kunalGymUserLocks) {
+    globalForLocks.__kunalGymUserLocks = new Map();
+  }
+  const locks = globalForLocks.__kunalGymUserLocks;
+  const previous = locks.get(userId) || Promise.resolve();
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const chained = previous.then(() => gate, () => gate);
+  locks.set(userId, chained);
+  await previous;
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (locks.get(userId) === chained) {
+      locks.delete(userId);
+    }
+  }
+}
+
+export async function runDbTransaction<T>(userId: string, fn: () => Promise<T>): Promise<T> {
+  if (getStorageMode() === 'local') {
+    return withUserLock(userId, () => runLocalTransaction(fn));
+  }
+  return withUserLock(userId, fn);
+}
 
 export function getSupabaseEnv() {
   const url = (

@@ -128,7 +128,10 @@ export function buildRotatingScheduleEntries(params: {
     const roundIndex = Math.floor(trainingIndex / params.slots.length);
     const slot = params.slots[slotIndex];
     const isAlternate = Boolean(slot.alternateEnabled) && roundIndex % 2 === 1;
-    const chosenExerciseIds = isAlternate ? slot.alternateExerciseIds : slot.exerciseIds;
+    const chosenExerciseIds =
+      isAlternate && slot.alternateExerciseIds.length > 0
+        ? slot.alternateExerciseIds
+        : slot.exerciseIds;
     const chosenTitle =
       isAlternate && slot.alternateTitle.trim() ? slot.alternateTitle.trim() : slot.title.trim();
 
@@ -241,4 +244,96 @@ export function suggestExercisesForFocus(
   }
 
   return { exerciseIds: [] };
+}
+
+const GENERIC_WORKOUT_WORDS = new Set([
+  'day',
+  'workout',
+  'session',
+  'routine',
+  'custom',
+  'planned',
+  'training',
+  'and',
+  'the',
+  'my',
+]);
+
+export function extractFocusTokens(text: string): string[] {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 2 && !GENERIC_WORKOUT_WORDS.has(w));
+}
+
+export function titlesShareWorkoutFocus(a: string, b: string): boolean {
+  const na = a.trim().toLowerCase();
+  const nb = b.trim().toLowerCase();
+  if (!na || !nb) return false;
+  if (na === nb) return true;
+  const ta = extractFocusTokens(na);
+  const tb = extractFocusTokens(nb);
+  if (ta.length === 0 || tb.length === 0) return false;
+  const setB = new Set(tb);
+  const shared = ta.filter((t) => setB.has(t));
+  if (shared.length === 0) return false;
+  // Require majority of tokens of the shorter label to match
+  return shared.length >= Math.min(ta.length, tb.length);
+}
+
+export function doesSessionMatchSchedule(params: {
+  schedule: {
+    id: string;
+    title: string;
+    category: string;
+    workout_day_id: string | null;
+    exerciseIds: string[];
+  };
+  session: {
+    schedule_id?: string | null;
+    workout_day_id: string | null;
+    workout_day_name: string;
+    category: string;
+    exerciseIds: string[];
+  };
+}): boolean {
+  const { schedule, session } = params;
+  const plannedSet = new Set(schedule.exerciseIds);
+  const performedSet = new Set(session.exerciseIds);
+  let overlapCount = 0;
+  for (const eid of performedSet) {
+    if (plannedSet.has(eid)) overlapCount += 1;
+  }
+
+  const overlapRatio =
+    plannedSet.size > 0 ? overlapCount / plannedSet.size : 0;
+
+  if (session.schedule_id && session.schedule_id === schedule.id) {
+    // User started from this exact schedule slot. Only treat as mismatch if they renamed it
+    // to a clearly different workout focus AND replaced most exercises.
+    const sameFocus = titlesShareWorkoutFocus(schedule.title, session.workout_day_name);
+    if (sameFocus) return true;
+    if (plannedSet.size > 0 && overlapRatio >= 0.5) return true;
+    return false;
+  }
+
+  if (
+    schedule.workout_day_id &&
+    session.workout_day_id &&
+    schedule.workout_day_id === session.workout_day_id &&
+    titlesShareWorkoutFocus(schedule.title, session.workout_day_name)
+  ) {
+    return true;
+  }
+
+  if (titlesShareWorkoutFocus(schedule.title, session.workout_day_name)) {
+    return true;
+  }
+
+  if (plannedSet.size >= 2 && overlapRatio >= 0.6) {
+    return true;
+  }
+
+  return false;
 }

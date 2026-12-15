@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, Check, Plus, Search, X } from 'lucide-react';
 import { api } from '../lib/api';
+import { useDebouncedValue } from '../lib/useDebouncedValue';
 import type { Exercise } from '../types';
 
 const MUSCLE_GROUPS = ['Chest', 'Back', 'Shoulders', 'Legs', 'Arms', 'Core', 'Full Body', 'Cardio'];
@@ -19,7 +20,7 @@ interface ExercisePickerSectionProps {
   defaultOpen?: boolean;
 }
 
-export const ExercisePickerSection: React.FC<ExercisePickerSectionProps> = ({
+export const ExercisePickerSection: React.FC<ExercisePickerSectionProps> = React.memo(({
   selectedIds,
   onChange,
   exercises,
@@ -31,6 +32,7 @@ export const ExercisePickerSection: React.FC<ExercisePickerSectionProps> = ({
 }) => {
   const [pickerOpen, setPickerOpen] = useState(defaultOpen);
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 180);
   const [muscleFilter, setMuscleFilter] = useState('All');
   const [creatingNew, setCreatingNew] = useState(false);
   const [newName, setNewName] = useState('');
@@ -53,7 +55,7 @@ export const ExercisePickerSection: React.FC<ExercisePickerSectionProps> = ({
   );
 
   const filteredExercises = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = debouncedSearch.trim().toLowerCase();
     return exercises.filter((ex) => {
       const matchesMuscle = muscleFilter === 'All' || ex.muscle_group === muscleFilter;
       const matchesQuery =
@@ -63,7 +65,7 @@ export const ExercisePickerSection: React.FC<ExercisePickerSectionProps> = ({
         ex.category.toLowerCase().includes(q);
       return matchesMuscle && matchesQuery;
     });
-  }, [exercises, muscleFilter, search]);
+  }, [exercises, muscleFilter, debouncedSearch]);
 
   const toggleExercise = (id: string) => {
     if (selectedIds.includes(id)) {
@@ -325,4 +327,5 @@ export const ExercisePickerSection: React.FC<ExercisePickerSectionProps> = ({
       )}
     </div>
   );
-};
+});
+ExercisePickerSection.displayName = 'ExercisePickerSection';

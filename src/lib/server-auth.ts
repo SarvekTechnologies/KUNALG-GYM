@@ -1,10 +1,34 @@
 import crypto from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { NextRequest } from "next/server";
 import { getSupabaseAdmin } from "./supabase-server";
 
 const globalForAuth = globalThis as unknown as { __kunalGymSecret?: string };
-if (!globalForAuth.__kunalGymSecret) {
-  globalForAuth.__kunalGymSecret = crypto.randomBytes(32).toString("hex");
+
+function getOrCreateLocalDevSecret(): string {
+  if (globalForAuth.__kunalGymSecret) {
+    return globalForAuth.__kunalGymSecret;
+  }
+  const secretPath = join(process.cwd(), ".data", ".session-secret");
+  try {
+    if (existsSync(secretPath)) {
+      const existing = readFileSync(secretPath, "utf8").trim();
+      if (existing.length >= 32) {
+        globalForAuth.__kunalGymSecret = existing;
+        return existing;
+      }
+    }
+    const generated = crypto.randomBytes(32).toString("hex");
+    mkdirSync(dirname(secretPath), { recursive: true });
+    writeFileSync(secretPath, generated, { mode: 0o600 });
+    globalForAuth.__kunalGymSecret = generated;
+    return generated;
+  } catch {
+    const generated = crypto.randomBytes(32).toString("hex");
+    globalForAuth.__kunalGymSecret = generated;
+    return generated;
+  }
 }
 
 function getSessionSecret(): string {
@@ -13,7 +37,7 @@ function getSessionSecret(): string {
   if (process.env.NODE_ENV === "production") {
     throw new Error("SESSION_SECRET_NOT_CONFIGURED");
   }
-  return globalForAuth.__kunalGymSecret!;
+  return getOrCreateLocalDevSecret();
 }
 
 export function hashPassword(password: string): string {

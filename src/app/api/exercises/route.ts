@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { jsonError, withAuth } from '@/lib/api-handler';
 import {
-  getLatestCompletedExercisePerformance,
+  getLatestCompletedExercisePerformanceMap,
   reconcileCorruptedPersonalRecords,
   sanitizeImageUrl,
   uid,
@@ -30,28 +30,30 @@ export async function GET(req: NextRequest) {
     if (error) throw error;
 
     const prMap = new Map((prs || []).map((p: any) => [p.exercise_id, p]));
-
-    const enriched = await Promise.all(
-      (exercises || []).map(async (ex: any) => {
-        const latestSession = await getLatestCompletedExercisePerformance(userId, ex.id);
-        const templateDays = (dayLinks || [])
-          .filter((l: any) => l.exercise_id === ex.id)
-          .map((l: any) => ({ id: l.workout_days.id, name: l.workout_days.name }));
-        const distinctSessions = new Set(
-          (completedSessions || [])
-            .filter((s: any) => s.exercise_id === ex.id)
-            .map((s: any) => s.session_id)
-        );
-
-        return {
-          ...ex,
-          latestSession,
-          personalRecord: prMap.get(ex.id) || null,
-          templateDays,
-          completedSessionsCount: distinctSessions.size,
-        };
-      })
+    const latestMap = await getLatestCompletedExercisePerformanceMap(
+      userId,
+      (exercises || []).map((ex: any) => ex.id)
     );
+
+    const enriched = (exercises || []).map((ex: any) => {
+      const latestSession = latestMap.get(ex.id) || null;
+      const templateDays = (dayLinks || [])
+        .filter((l: any) => l.exercise_id === ex.id)
+        .map((l: any) => ({ id: l.workout_days.id, name: l.workout_days.name }));
+      const distinctSessions = new Set(
+        (completedSessions || [])
+          .filter((s: any) => s.exercise_id === ex.id)
+          .map((s: any) => s.session_id)
+      );
+
+      return {
+        ...ex,
+        latestSession,
+        personalRecord: prMap.get(ex.id) || null,
+        templateDays,
+        completedSessionsCount: distinctSessions.size,
+      };
+    });
 
     return NextResponse.json(enriched);
   });

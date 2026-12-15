@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Calendar,
   CalendarCog,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Copy,
@@ -40,6 +41,8 @@ import { ExercisePickerSection } from './ExercisePickerSection';
 interface WorkoutPlannerProps {
   allDays: WorkoutDay[];
   exercises: Exercise[];
+  schedules: ScheduleItem[];
+  schedulesLoading?: boolean;
   settings: UserSettings;
   todayDate: string;
   initialEditDate?: string | null;
@@ -99,6 +102,8 @@ function cleanDisplayNotes(notes: string): string {
 export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({
   allDays,
   exercises,
+  schedules: rawSchedules,
+  schedulesLoading = false,
   settings,
   todayDate,
   initialEditDate,
@@ -114,9 +119,13 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({
   const [customStart, setCustomStart] = useState<string>(todayDate);
   const [customEnd, setCustomEnd] = useState<string>(() => addIsoDays(todayDate, 13));
 
-  const [schedules, setSchedules] = useState<ScheduleItem[]>([]);
-  const [loading, setLoading] = useState(true);
   const [busyAction, setBusyAction] = useState(false);
+
+  const schedules = useMemo(
+    () => rawSchedules.filter((s) => s.scheduled_date >= todayDate),
+    [rawSchedules, todayDate]
+  );
+  const loading = schedulesLoading && schedules.length === 0;
 
   const plannerConfig: PlannerConfig = settings.planner_config || {
     fixedRestWeekdays: [0],
@@ -132,12 +141,12 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({
   const [planDayId, setPlanDayId] = useState<string>('');
   const [planTitle, setPlanTitle] = useState('');
   const [planCategory, setPlanCategory] = useState('Strength');
-  const [planStatus, setPlanStatus] = useState<'planned' | 'rest'>('planned');
+  const [planStatus, setPlanStatus] = useState<'planned' | 'rest' | 'completed'>('planned');
   const [planMoveDate, setPlanMoveDate] = useState('');
   const [planExerciseIds, setPlanExerciseIds] = useState<string[]>([]);
   const [planNotes, setPlanNotes] = useState('');
   const [applyToUpcoming, setApplyToUpcoming] = useState(false);
-  const [initialDateHandled, setInitialDateHandled] = useState(false);
+  const lastHandledInitialDateRef = useRef<string | null>(null);
 
   // Custom Split Plan Builder Modal
   const [showPlanBuilder, setShowPlanBuilder] = useState(false);
@@ -149,31 +158,19 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({
   const [builderSlots, setBuilderSlots] = useState<PlannerRotationSlot[]>([]);
   const [weeklyEntries, setWeeklyEntries] = useState<WeeklyWorkoutPattern[]>([]);
 
-  const loadSchedules = async () => {
-    setLoading(true);
-    try {
-      const data = await api.get<ScheduleItem[]>(`/schedules?startDate=${todayDate}`);
-      setSchedules(data.filter((s) => s.scheduled_date >= todayDate));
-    } catch (err: any) {
-      onNotify(err.message || 'Could not load workout planner', 'error');
-    } finally {
-      setLoading(false);
+  useEffect(() => {
+    if (!initialEditDate) {
+      lastHandledInitialDateRef.current = null;
+      return;
     }
-  };
-
-  useEffect(() => {
-    loadSchedules();
-  }, []);
-
-  useEffect(() => {
-    if (!loading && initialEditDate && !initialDateHandled) {
-      setInitialDateHandled(true);
+    if (!loading && lastHandledInitialDateRef.current !== initialEditDate) {
+      lastHandledInitialDateRef.current = initialEditDate;
       openCreateForDate(initialEditDate);
     }
-  }, [loading, initialEditDate, initialDateHandled]);
+  }, [loading, initialEditDate, schedules]);
 
   const syncAll = async () => {
-    await Promise.all([loadSchedules(), onRefresh()]);
+    await onRefresh();
   };
 
   // --- Single Day Modal Helpers ---
@@ -213,7 +210,9 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({
     setEditingSchedule(item);
     setModalDate(item.scheduled_date);
     setPlanMoveDate(item.scheduled_date);
-    setPlanStatus(item.status === 'rest' ? 'rest' : 'planned');
+    setPlanStatus(
+      item.status === 'rest' ? 'rest' : item.status === 'completed' ? 'completed' : 'planned'
+    );
     setPlanDayId(item.workout_day_id || '');
     setPlanTitle(item.title);
     setPlanCategory(item.category || 'Strength');
@@ -253,7 +252,7 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({
     try {
       const payload = {
         scheduled_date: safeMoveDate,
-        workout_day_id: planStatus === 'rest' ? null : null,
+        workout_day_id: planStatus === 'rest' ? null : planDayId || null,
         title: planStatus === 'rest' ? 'Rest & Recovery' : planTitle.trim() || 'Planned Workout',
         category: planStatus === 'rest' ? 'Rest' : planCategory.trim() || 'Strength',
         status: planStatus,
@@ -368,10 +367,14 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({
             slot.exerciseIds.length === 0
               ? suggestExercisesForFocus(slot.title, slot.category, allDays, exercises).exerciseIds
               : slot.exerciseIds;
+          const resolvedAltIds =
+            slot.alternateEnabled && slot.alternateExerciseIds.length === 0
+              ? [...suggested]
+              : [...slot.alternateExerciseIds];
           return {
             ...slot,
             exerciseIds: [...suggested],
-            alternateExerciseIds: [...slot.alternateExerciseIds],
+            alternateExerciseIds: resolvedAltIds,
           };
         })
       );
@@ -936,7 +939,7 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({
             {/* Scrollable Body */}
             <div className="p-5 overflow-y-auto space-y-5">
               {/* Mode Toggle */}
-              <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#F1F3F5] dark:bg-[#111317] border border-[#E2E5E9] dark:border-[#242932]">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-1 rounded-xl bg-[#F1F3F5] dark:bg-[#111317] border border-[#E2E5E9] dark:border-[#242932]">
                 <button
                   type="button"
                   onClick={() => setBuilderMode('rotating')}
@@ -1656,32 +1659,41 @@ export const WorkoutPlanner: React.FC<WorkoutPlannerProps> = ({
               </div>
             )}
 
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setPlanStatus('planned')}
-                className={`flex-1 py-2 rounded-xl text-xs font-semibold min-h-[40px] cursor-pointer ${
-                  planStatus === 'planned'
-                    ? 'bg-lime-400 text-[#0F1114]'
-                    : 'bg-[#F1F3F5] dark:bg-[#222730]'
-                }`}
-              >
-                Workout Day
-              </button>
-              <button
-                type="button"
-                onClick={() => setPlanStatus('rest')}
-                className={`flex-1 py-2 rounded-xl text-xs font-semibold min-h-[40px] cursor-pointer ${
-                  planStatus === 'rest'
-                    ? 'bg-lime-400 text-[#0F1114]'
-                    : 'bg-[#F1F3F5] dark:bg-[#222730]'
-                }`}
-              >
-                Rest Day
-              </button>
-            </div>
+            {editingSchedule && editingSchedule.status === 'completed' ? (
+              <div className="p-3 rounded-xl bg-lime-500/10 border border-lime-500/30 flex items-center gap-2.5 text-xs text-lime-700 dark:text-lime-300 font-medium">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>
+                  Completed workout day — status stays completed so historical records remain intact.
+                </span>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPlanStatus('planned')}
+                  className={`flex-1 py-2 rounded-xl text-xs font-semibold min-h-[40px] cursor-pointer ${
+                    planStatus === 'planned'
+                      ? 'bg-lime-400 text-[#0F1114]'
+                      : 'bg-[#F1F3F5] dark:bg-[#222730]'
+                  }`}
+                >
+                  Workout Day
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPlanStatus('rest')}
+                  className={`flex-1 py-2 rounded-xl text-xs font-semibold min-h-[40px] cursor-pointer ${
+                    planStatus === 'rest'
+                      ? 'bg-lime-400 text-[#0F1114]'
+                      : 'bg-[#F1F3F5] dark:bg-[#222730]'
+                  }`}
+                >
+                  Rest Day
+                </button>
+              </div>
+            )}
 
-            {planStatus === 'planned' && (
+            {planStatus !== 'rest' && (
               <>
                 <div>
                   <label className="block text-xs font-medium text-[#5C6470] dark:text-[#9CA3AF] mb-1">

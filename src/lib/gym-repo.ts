@@ -1,5 +1,12 @@
 import crypto from 'node:crypto';
-import type { DashboardWidgets, PlannerConfig, PlannerRotationSlot } from '@/types';
+import type {
+  DailyRoutineMeta,
+  DashboardWidgets,
+  PlannerConfig,
+  PlannerRotationSlot,
+  PreviousExerciseSession,
+  RoutineExerciseTarget,
+} from '@/types';
 import {
   doesSetBeatRecord,
   estimateOneRepMax,
@@ -7,6 +14,15 @@ import {
   isValidPerformanceSet,
 } from './performance';
 import { getSupabaseAdmin } from './supabase-server';
+
+export const MAX_QUICK_ROUTINES = 10;
+
+export interface SessionLinkMeta {
+  scheduleId: string | null;
+  scheduledTitle: string | null;
+  scheduledWorkoutDayId: string | null;
+  plannedExerciseIds: string[];
+}
 
 export const DEFAULT_DASHBOARD_WIDGETS: DashboardWidgets = {
   todayWorkout: true,
@@ -16,6 +32,7 @@ export const DEFAULT_DASHBOARD_WIDGETS: DashboardWidgets = {
   personalRecords: true,
   upcomingWorkout: true,
   quickAccess: true,
+  welcomeDismissed: false,
 };
 
 export const DEFAULT_PLANNER_CONFIG: PlannerConfig = {
@@ -48,6 +65,10 @@ export function pickDashboardWidgets(raw: any): DashboardWidgets {
         : DEFAULT_DASHBOARD_WIDGETS.upcomingWorkout,
     quickAccess:
       typeof src.quickAccess === 'boolean' ? src.quickAccess : DEFAULT_DASHBOARD_WIDGETS.quickAccess,
+    welcomeDismissed:
+      typeof src.welcomeDismissed === 'boolean'
+        ? src.welcomeDismissed
+        : DEFAULT_DASHBOARD_WIDGETS.welcomeDismissed,
   };
 }
 
@@ -137,11 +158,172 @@ export function normalizeSet(s: any) {
   };
 }
 
+export function parseRawDashboardWidgets(raw: any): Record<string, any> {
+  if (!raw) return {};
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+  return typeof raw === 'object' ? raw : {};
+}
+
+export function mergeDashboardWidgetsJson(
+  currentRaw: any,
+  updates: {
+    widgets?: Partial<DashboardWidgets>;
+    plannerConfig?: PlannerConfig;
+    routineMetaMap?: Record<string, DailyRoutineMeta>;
+    sessionLinks?: Record<string, SessionLinkMeta>;
+  }
+): Record<string, any> {
+  const base = parseRawDashboardWidgets(currentRaw);
+  const nextWidgets = pickDashboardWidgets(
+    updates.widgets ? { ...base, ...updates.widgets } : base
+  );
+  const nextJson: Record<string, any> = { ...nextWidgets };
+
+  if (updates.plannerConfig !== undefined) {
+    nextJson.__planner_config = normalizePlannerConfig(updates.plannerConfig);
+  } else if (base.__planner_config !== undefined) {
+    nextJson.__planner_config = base.__planner_config;
+  }
+
+  if (updates.routineMetaMap !== undefined) {
+    nextJson.__routine_meta = updates.routineMetaMap;
+  } else if (base.__routine_meta !== undefined) {
+    nextJson.__routine_meta = base.__routine_meta;
+  }
+
+  if (updates.sessionLinks !== undefined) {
+    nextJson.__session_links = updates.sessionLinks;
+  } else if (base.__session_links !== undefined) {
+    nextJson.__session_links = base.__session_links;
+  }
+
+  return nextJson;
+}
+
+export function normalizeRoutineExerciseTarget(raw: any): RoutineExerciseTarget {
+  const numOrNull = (val: unknown, max: number, allowDecimal = false): number | null => {
+    if (val === null || val === undefined || val === '') return null;
+    const n = Number(val);
+    if (!Number.isFinite(n) || n < 0 || n > max) return null;
+    return allowDecimal ? Math.round(n * 100) / 100 : Math.round(n);
+  };
+  const setsNum = Number(raw?.target_sets);
+  return {
+    target_sets: Number.isFinite(setsNum) && setsNum >= 1 && setsNum <= 12 ? Math.round(setsNum) : 3,
+    target_reps: numOrNull(raw?.target_reps, 1000, false),
+    target_weight: numOrNull(raw?.target_weight, 2000, true),
+    target_duration_seconds: numOrNull(raw?.target_duration_seconds, 36000, false),
+    notes: typeof raw?.notes === 'string' ? raw.notes.trim().slice(0, 300) : '',
+  };
+}
+
+export async function getUserRoutineMetaMap(
+  sb: ReturnType<typeof getSupabaseAdmin>,
+  userId: string
+): Promise<Record<string, DailyRoutineMeta>> {
+  const { data } = await sb
+    .from('user_settings')
+    .select('dashboard_widgets_json')
+    .eq('user_id', userId)
+    .maybeSingle();
+  const raw = parseRawDashboardWidgets(data?.dashboard_widgets_json);
+  const metaMap = raw.__routine_meta;
+  if (!metaMap || typeof metaMap !== 'object') return {};
+  return metaMap as Record<string, DailyRoutineMeta>;
+}
+
+export async function saveUserRoutineMeta(
+  sb: ReturnType<typeof getSupabaseAdmin>,
+  userId: string,
+  dayId: string,
+  meta: DailyRoutineMeta | null
+): Promise<void> {
+  const { data: current } = await sb
+    .from('user_settings')
+    .select('dashboard_widgets_json')
+    .eq('user_id', userId)
+    .maybeSingle();
+  if (!current) return;
+
+  const raw = parseRawDashboardWidgets(current.dashboard_widgets_json);
+  const existingMap: Record<string, DailyRoutineMeta> =
+    raw.__routine_meta && typeof raw.__routine_meta === 'object'
+      ? { ...(raw.__routine_meta as Record<string, DailyRoutineMeta>) }
+      : {};
+
+  if (meta === null) {
+    delete existingMap[dayId];
+  } else {
+    existingMap[dayId] = meta;
+  }
+
+  const nextJson = mergeDashboardWidgetsJson(raw, { routineMetaMap: existingMap });
+  const { error } = await sb
+    .from('user_settings')
+    .update({ dashboard_widgets_json: nextJson })
+    .eq('user_id', userId);
+  if (error) throw error;
+}
+
+export async function getSessionLinkMeta(
+  sb: ReturnType<typeof getSupabaseAdmin>,
+  userId: string,
+  sessionId: string
+): Promise<SessionLinkMeta | null> {
+  const { data } = await sb
+    .from('user_settings')
+    .select('dashboard_widgets_json')
+    .eq('user_id', userId)
+    .maybeSingle();
+  const raw = parseRawDashboardWidgets(data?.dashboard_widgets_json);
+  const links = raw.__session_links;
+  if (!links || typeof links !== 'object') return null;
+  const entry = (links as Record<string, SessionLinkMeta>)[sessionId];
+  return entry || null;
+}
+
+export async function saveSessionLinkMeta(
+  sb: ReturnType<typeof getSupabaseAdmin>,
+  userId: string,
+  sessionId: string,
+  meta: SessionLinkMeta | null
+): Promise<void> {
+  const { data: current } = await sb
+    .from('user_settings')
+    .select('dashboard_widgets_json')
+    .eq('user_id', userId)
+    .maybeSingle();
+  if (!current) return;
+
+  const raw = parseRawDashboardWidgets(current.dashboard_widgets_json);
+  const existingLinks: Record<string, SessionLinkMeta> =
+    raw.__session_links && typeof raw.__session_links === 'object'
+      ? { ...(raw.__session_links as Record<string, SessionLinkMeta>) }
+      : {};
+
+  if (meta === null) {
+    delete existingLinks[sessionId];
+  } else {
+    existingLinks[sessionId] = meta;
+  }
+
+  const nextJson = mergeDashboardWidgetsJson(raw, { sessionLinks: existingLinks });
+  const { error } = await sb
+    .from('user_settings')
+    .update({ dashboard_widgets_json: nextJson })
+    .eq('user_id', userId);
+  if (error) throw error;
+}
+
 export function formatSettingsRow(row: any) {
-  const rawWidgets =
-    typeof row.dashboard_widgets_json === 'string'
-      ? JSON.parse(row.dashboard_widgets_json || '{}')
-      : row.dashboard_widgets_json || {};
+  const rawWidgets = parseRawDashboardWidgets(row.dashboard_widgets_json);
 
   return {
     ...row,
@@ -334,57 +516,98 @@ export async function seedUserDefaults(userId: string): Promise<void> {
   }
 }
 
-export async function getLatestCompletedExercisePerformance(userId: string, exerciseId: string) {
+export async function getLatestCompletedExercisePerformanceMap(
+  userId: string,
+  exerciseIds?: string[]
+): Promise<Map<string, PreviousExerciseSession>> {
+  const result = new Map<string, PreviousExerciseSession>();
+  if (exerciseIds && exerciseIds.length === 0) return result;
+
   const sb = getSupabaseAdmin();
-  const { data: rows, error } = await sb
-    .from('session_exercises')
-    .select(
-      `
-      id,
-      notes,
-      workout_sessions!inner (
-        id,
-        user_id,
-        status,
-        session_date,
-        workout_day_name,
-        completed_at,
-        started_at
-      )
-    `
-    )
-    .eq('exercise_id', exerciseId)
-    .eq('workout_sessions.user_id', userId)
-    .eq('workout_sessions.status', 'completed');
+  const { data: completedSessions, error: wsErr } = await sb
+    .from('workout_sessions')
+    .select('id, session_date, workout_day_name, completed_at, started_at')
+    .eq('user_id', userId)
+    .eq('status', 'completed');
 
-  if (error) throw error;
-  if (!rows || rows.length === 0) return null;
+  if (wsErr) throw wsErr;
+  if (!completedSessions || completedSessions.length === 0) return result;
 
-  const sorted = [...rows].sort((a: any, b: any) => {
-    const wa = a.workout_sessions;
-    const wb = b.workout_sessions;
-    if (wb.session_date !== wa.session_date) return wb.session_date.localeCompare(wa.session_date);
-    return String(wb.completed_at || wb.started_at).localeCompare(String(wa.completed_at || wa.started_at));
+  const sortedSessions = [...completedSessions].sort((a: any, b: any) => {
+    if (b.session_date !== a.session_date) {
+      return String(b.session_date).localeCompare(String(a.session_date));
+    }
+    return String(b.completed_at || b.started_at || '').localeCompare(
+      String(a.completed_at || a.started_at || '')
+    );
   });
 
-  const latest = sorted[0] as any;
-  const ws = latest.workout_sessions;
+  const sessionMap = new Map<string, { row: any; rank: number }>();
+  sortedSessions.forEach((ws: any, index: number) => {
+    sessionMap.set(ws.id, { row: ws, rank: index });
+  });
 
-  const { data: sets, error: setsError } = await sb
+  let seQuery = sb
+    .from('session_exercises')
+    .select('id, session_id, exercise_id, notes')
+    .in(
+      'session_id',
+      sortedSessions.map((ws: any) => ws.id)
+    );
+
+  if (exerciseIds && exerciseIds.length > 0) {
+    seQuery = seQuery.in('exercise_id', exerciseIds);
+  }
+
+  const { data: seRows, error: seErr } = await seQuery;
+  if (seErr) throw seErr;
+  if (!seRows || seRows.length === 0) return result;
+
+  const latestByExercise = new Map<string, { se: any; ws: any; rank: number }>();
+  for (const se of seRows as any[]) {
+    const sessEntry = sessionMap.get(se.session_id);
+    if (!sessEntry) continue;
+    const prev = latestByExercise.get(se.exercise_id);
+    if (!prev || sessEntry.rank < prev.rank) {
+      latestByExercise.set(se.exercise_id, { se, ws: sessEntry.row, rank: sessEntry.rank });
+    }
+  }
+
+  const winningSeIds = Array.from(latestByExercise.values()).map((item) => item.se.id);
+  if (winningSeIds.length === 0) return result;
+
+  const { data: allSets, error: setsError } = await sb
     .from('exercise_sets')
-    .select('id, set_number, weight, reps, completed, is_pr, notes')
-    .eq('session_exercise_id', latest.id)
+    .select('id, session_exercise_id, set_number, weight, reps, completed, is_pr, notes')
+    .in('session_exercise_id', winningSeIds)
     .order('set_number', { ascending: true });
 
   if (setsError) throw setsError;
-  return {
-    sessionId: ws.id,
-    sessionDate: ws.session_date,
-    workoutDayName: ws.workout_day_name,
-    completedAt: ws.completed_at,
-    notes: latest.notes || '',
-    sets: (sets || []).map(normalizeSet),
-  };
+
+  const setsBySe = new Map<string, any[]>();
+  for (const st of allSets || []) {
+    const list = setsBySe.get(st.session_exercise_id) || [];
+    list.push(normalizeSet(st));
+    setsBySe.set(st.session_exercise_id, list);
+  }
+
+  for (const [exerciseId, { se, ws }] of latestByExercise.entries()) {
+    result.set(exerciseId, {
+      sessionId: ws.id,
+      sessionDate: ws.session_date,
+      workoutDayName: ws.workout_day_name,
+      completedAt: ws.completed_at,
+      notes: se.notes || '',
+      sets: setsBySe.get(se.id) || [],
+    });
+  }
+
+  return result;
+}
+
+export async function getLatestCompletedExercisePerformance(userId: string, exerciseId: string) {
+  const map = await getLatestCompletedExercisePerformanceMap(userId, [exerciseId]);
+  return map.get(exerciseId) || null;
 }
 
 export async function recalculatePersonalRecordForExercise(userId: string, exerciseId: string) {
@@ -520,59 +743,95 @@ export async function recalculatePersonalRecordForExercise(userId: string, exerc
   return saved;
 }
 
+const globalForReconcile = globalThis as typeof globalThis & {
+  __kunalReconcileInFlight?: Map<string, Promise<void>>;
+  __kunalReconcileVerifiedAt?: Map<string, number>;
+};
+
+export function invalidatePrReconcileCache(userId: string) {
+  globalForReconcile.__kunalReconcileVerifiedAt?.delete(userId);
+}
+
 /**
  * Self-heals historical PR flags & personal_records if legacy data contains
  * 0-rep PRs or multiple PR flags inside a single session exercise.
+ * Single-flighted and cached briefly per user so concurrent GETs do not stampede.
  */
 export async function reconcileCorruptedPersonalRecords(userId: string): Promise<void> {
-  const sb = getSupabaseAdmin();
-  const [{ data: seRows }, { data: prRows }] = await Promise.all([
-    sb
-      .from('session_exercises')
-      .select('id, exercise_id, workout_sessions!inner(user_id, status)')
-      .eq('workout_sessions.user_id', userId)
-      .eq('workout_sessions.status', 'completed'),
-    sb.from('personal_records').select('exercise_id, reps_at_max_weight').eq('user_id', userId),
-  ]);
-
-  const affectedExerciseIds = new Set<string>();
-  for (const pr of prRows || []) {
-    if ((pr.reps_at_max_weight ?? 0) <= 0) {
-      affectedExerciseIds.add(pr.exercise_id);
-    }
+  if (!globalForReconcile.__kunalReconcileInFlight) {
+    globalForReconcile.__kunalReconcileInFlight = new Map();
+  }
+  if (!globalForReconcile.__kunalReconcileVerifiedAt) {
+    globalForReconcile.__kunalReconcileVerifiedAt = new Map();
   }
 
-  const seIds = (seRows || []).map((se: any) => se.id);
-  if (seIds.length > 0) {
-    const seToEx = new Map<string, string>((seRows || []).map((se: any) => [se.id, se.exercise_id]));
-    const { data: prSets } = await sb
-      .from('exercise_sets')
-      .select('session_exercise_id, reps, is_pr')
-      .in('session_exercise_id', seIds);
+  const verifiedAt = globalForReconcile.__kunalReconcileVerifiedAt.get(userId);
+  if (verifiedAt && Date.now() - verifiedAt < 60_000) {
+    return;
+  }
 
-    const prCountBySe = new Map<string, number>();
-    for (const st of prSets || []) {
-      if (!st.is_pr) continue;
-      const exId = seToEx.get(st.session_exercise_id);
-      if (!exId) continue;
-      if ((st.reps ?? 0) <= 0) {
-        affectedExerciseIds.add(exId);
-      }
-      const nextCount = (prCountBySe.get(st.session_exercise_id) || 0) + 1;
-      prCountBySe.set(st.session_exercise_id, nextCount);
-      if (nextCount > 1) {
-        affectedExerciseIds.add(exId);
+  const inFlight = globalForReconcile.__kunalReconcileInFlight.get(userId);
+  if (inFlight) {
+    return inFlight;
+  }
+
+  const run = (async () => {
+    const sb = getSupabaseAdmin();
+    const [{ data: seRows }, { data: prRows }] = await Promise.all([
+      sb
+        .from('session_exercises')
+        .select('id, exercise_id, workout_sessions!inner(user_id, status)')
+        .eq('workout_sessions.user_id', userId)
+        .eq('workout_sessions.status', 'completed'),
+      sb.from('personal_records').select('exercise_id, reps_at_max_weight').eq('user_id', userId),
+    ]);
+
+    const affectedExerciseIds = new Set<string>();
+    for (const pr of prRows || []) {
+      if ((pr.reps_at_max_weight ?? 0) <= 0) {
+        affectedExerciseIds.add(pr.exercise_id);
       }
     }
-  }
 
-  if (affectedExerciseIds.size > 0) {
-    await Promise.all(
-      Array.from(affectedExerciseIds).map((exId) =>
-        recalculatePersonalRecordForExercise(userId, exId)
-      )
-    );
-  }
+    const seIds = (seRows || []).map((se: any) => se.id);
+    if (seIds.length > 0) {
+      const seToEx = new Map<string, string>((seRows || []).map((se: any) => [se.id, se.exercise_id]));
+      const { data: prSets } = await sb
+        .from('exercise_sets')
+        .select('session_exercise_id, reps, is_pr')
+        .in('session_exercise_id', seIds);
+
+      const prCountBySe = new Map<string, number>();
+      for (const st of prSets || []) {
+        if (!st.is_pr) continue;
+        const exId = seToEx.get(st.session_exercise_id);
+        if (!exId) continue;
+        if ((st.reps ?? 0) <= 0) {
+          affectedExerciseIds.add(exId);
+        }
+        const nextCount = (prCountBySe.get(st.session_exercise_id) || 0) + 1;
+        prCountBySe.set(st.session_exercise_id, nextCount);
+        if (nextCount > 1) {
+          affectedExerciseIds.add(exId);
+        }
+      }
+    }
+
+    if (affectedExerciseIds.size > 0) {
+      await Promise.all(
+        Array.from(affectedExerciseIds).map((exId) =>
+          recalculatePersonalRecordForExercise(userId, exId)
+        )
+      );
+    }
+
+    globalForReconcile.__kunalReconcileVerifiedAt!.set(userId, Date.now());
+  })().finally(() => {
+    globalForReconcile.__kunalReconcileInFlight?.delete(userId);
+  });
+
+  globalForReconcile.__kunalReconcileInFlight.set(userId, run);
+  return run;
 }
 
 export async function hydrateSession(userId: string, sessionRow: any) {
@@ -592,51 +851,82 @@ export async function hydrateSession(userId: string, sessionRow: any) {
 
   if (error) throw error;
 
-  const hydratedExercises = await Promise.all(
-    (sessionExercises || []).map(async (se: any) => {
-      const [{ data: sets }, previousSession, { data: personalRecord }, { data: dismissed }] =
-        await Promise.all([
-          sb
-            .from('exercise_sets')
-            .select('id, session_exercise_id, set_number, weight, reps, completed, is_pr, notes')
-            .eq('session_exercise_id', se.id)
-            .order('set_number', { ascending: true }),
-          getLatestCompletedExercisePerformance(userId, se.exercise_id),
-          sb
-            .from('personal_records')
-            .select('*')
-            .eq('user_id', userId)
-            .eq('exercise_id', se.exercise_id)
-            .maybeSingle(),
-          sb
-            .from('dismissed_reminders')
-            .select('dismissed_for_session_id')
-            .eq('user_id', userId)
-            .eq('exercise_id', se.exercise_id)
-            .maybeSingle(),
-        ]);
+  const seList = (sessionExercises || []) as any[];
+  const seIds = seList.map((se) => se.id);
+  const exIds = Array.from(new Set(seList.map((se) => se.exercise_id)));
 
-      return {
-        id: se.id,
-        session_id: se.session_id,
-        exercise_id: se.exercise_id,
-        sort_order: se.sort_order,
-        notes: se.notes || '',
-        exercise_name: se.exercises.name,
-        exercise_category: se.exercises.category,
-        muscle_group: se.exercises.muscle_group,
-        image_url: se.exercises.image_url,
-        library_notes: se.exercises.notes || '',
-        sets: (sets || []).map(normalizeSet),
-        previousSession,
-        personalRecord: personalRecord || null,
-        reminderDismissedForSessionId: dismissed?.dismissed_for_session_id || null,
-      };
-    })
+  const [
+    { data: allSets },
+    latestMap,
+    { data: prRows },
+    { data: dismissedRows },
+    routineMetaMap,
+    sessionLink,
+  ] = await Promise.all([
+    seIds.length > 0
+      ? sb
+          .from('exercise_sets')
+          .select('id, session_exercise_id, set_number, weight, reps, completed, is_pr, notes')
+          .in('session_exercise_id', seIds)
+          .order('set_number', { ascending: true })
+      : Promise.resolve({ data: [] }),
+    getLatestCompletedExercisePerformanceMap(userId, exIds),
+    exIds.length > 0
+      ? sb
+          .from('personal_records')
+          .select('*')
+          .eq('user_id', userId)
+          .in('exercise_id', exIds)
+      : Promise.resolve({ data: [] }),
+    exIds.length > 0
+      ? sb
+          .from('dismissed_reminders')
+          .select('exercise_id, dismissed_for_session_id')
+          .eq('user_id', userId)
+          .in('exercise_id', exIds)
+      : Promise.resolve({ data: [] }),
+    sessionRow.workout_day_id ? getUserRoutineMetaMap(sb, userId) : Promise.resolve({} as Record<string, DailyRoutineMeta>),
+    sessionRow.status === 'in_progress'
+      ? getSessionLinkMeta(sb, userId, sessionRow.id)
+      : Promise.resolve(null),
+  ]);
+
+  const setsBySe = new Map<string, any[]>();
+  for (const st of allSets || []) {
+    const list = setsBySe.get(st.session_exercise_id) || [];
+    list.push(normalizeSet(st));
+    setsBySe.set(st.session_exercise_id, list);
+  }
+
+  const prMap = new Map<string, any>((prRows || []).map((pr: any) => [pr.exercise_id, pr]));
+  const dismissedMap = new Map<string, string>(
+    (dismissedRows || []).map((d: any) => [d.exercise_id, d.dismissed_for_session_id])
   );
+  const dayRoutineMeta = sessionRow.workout_day_id
+    ? routineMetaMap[sessionRow.workout_day_id]
+    : undefined;
+
+  const hydratedExercises = seList.map((se) => ({
+    id: se.id,
+    session_id: se.session_id,
+    exercise_id: se.exercise_id,
+    sort_order: se.sort_order,
+    notes: se.notes || '',
+    exercise_name: se.exercises.name,
+    exercise_category: se.exercises.category,
+    muscle_group: se.exercises.muscle_group,
+    image_url: se.exercises.image_url,
+    library_notes: se.exercises.notes || '',
+    sets: setsBySe.get(se.id) || [],
+    previousSession: latestMap.get(se.exercise_id) || null,
+    personalRecord: prMap.get(se.exercise_id) || null,
+    reminderDismissedForSessionId: dismissedMap.get(se.exercise_id) || null,
+    routineTargets: dayRoutineMeta?.exercises?.[se.exercise_id] || null,
+  }));
 
   return {
     ...sessionRow,
+    schedule_id: sessionRow.schedule_id ?? sessionLink?.scheduleId ?? null,
     exercises: hydratedExercises,
   };
 }

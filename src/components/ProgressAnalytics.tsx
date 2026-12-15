@@ -1,12 +1,15 @@
 'use client';
 
-import React, { useEffect, useId, useState } from 'react';
-import { Award, Flame, Layers, TrendingUp, Trophy } from 'lucide-react';
+import React, { useEffect, useId, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { AlertCircle, Award, Flame, Layers, RefreshCw, TrendingUp, Trophy } from 'lucide-react';
 import { api } from '../lib/api';
 import { formatVolumeKg, isValidPerformanceSet } from '../lib/performance';
+import { queryKeys } from '../lib/query-client';
 import type { Exercise, ExerciseProgressPoint, ExerciseProgressResponse, PersonalRecord } from '../types';
 
 interface ProgressAnalyticsProps {
+  userId: string;
   exercises: Exercise[];
   personalRecords: PersonalRecord[];
   weeklyFrequency: Array<{ session_date: string; sessions_count: number; total_duration: number }>;
@@ -181,48 +184,42 @@ const InteractiveMetricChart: React.FC<LineChartCardProps> = ({
 };
 
 export const ProgressAnalytics: React.FC<ProgressAnalyticsProps> = ({
+  userId,
   exercises,
   personalRecords,
   weeklyFrequency,
   initialExerciseId,
-  onNotify,
 }) => {
   const [selectedExerciseId, setSelectedExerciseId] = useState<string>(() => {
     if (initialExerciseId) return initialExerciseId;
     const withHistory = exercises.find((e) => e.completedSessionsCount > 0);
     return withHistory?.id || exercises[0]?.id || '';
   });
-  const [data, setData] = useState<ExerciseProgressResponse | null>(null);
-  const [loading, setLoading] = useState(false);
+  const lastInitialIdRef = useRef<string | null | undefined>(initialExerciseId);
 
   useEffect(() => {
-    if (initialExerciseId) {
+    if (initialExerciseId && initialExerciseId !== lastInitialIdRef.current) {
+      lastInitialIdRef.current = initialExerciseId;
       setSelectedExerciseId(initialExerciseId);
-    } else if (!selectedExerciseId && exercises.length > 0) {
+      return;
+    }
+    if (!selectedExerciseId && exercises.length > 0) {
       const withHistory = exercises.find((e) => e.completedSessionsCount > 0);
       setSelectedExerciseId(withHistory?.id || exercises[0].id);
     }
   }, [initialExerciseId, exercises, selectedExerciseId]);
 
-  useEffect(() => {
-    if (!selectedExerciseId) return;
-    let active = true;
-    setLoading(true);
-    api
-      .get<ExerciseProgressResponse>(`/progress/${selectedExerciseId}`)
-      .then((res) => {
-        if (active) setData(res);
-      })
-      .catch((err) => {
-        if (active) onNotify(err.message || 'Could not load exercise progress', 'error');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [selectedExerciseId]);
+  const {
+    data = null,
+    isLoading: loading,
+    isError,
+    error,
+    refetch,
+  } = useQuery({
+    queryKey: queryKeys.exerciseProgress(userId, selectedExerciseId),
+    queryFn: () => api.get<ExerciseProgressResponse>(`/progress/${selectedExerciseId}`),
+    enabled: Boolean(userId && selectedExerciseId),
+  });
 
   const points: ExerciseProgressPoint[] = data?.historyPoints || [];
   const firstWeight = points[0]?.maxWeight ?? 0;
@@ -274,6 +271,21 @@ export const ProgressAnalytics: React.FC<ProgressAnalyticsProps> = ({
               />
             ))}
           </div>
+        </div>
+      ) : isError ? (
+        <div className="bg-white dark:bg-[#13171E] border border-red-500/30 rounded-2xl p-8 text-center space-y-3">
+          <AlertCircle className="w-7 h-7 text-red-500 mx-auto" />
+          <p className="text-sm text-[#5C6470] dark:text-[#9CA3AF]">
+            {(error as Error)?.message || 'Could not load exercise analytics.'}
+          </p>
+          <button
+            type="button"
+            onClick={() => refetch()}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-lime-400 text-[#0B0D10] text-xs font-bold min-h-[40px] cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Retry</span>
+          </button>
         </div>
       ) : data && points.length > 0 ? (
         <>

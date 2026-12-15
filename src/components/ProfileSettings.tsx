@@ -41,6 +41,30 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
 
   const profileTimerRef = useRef<number | null>(null);
   const targetsTimerRef = useRef<number | null>(null);
+  const restoringRef = useRef(false);
+
+  useEffect(() => {
+    if (!profileTimerRef.current) {
+      setNameDraft(user.name);
+      setEmailDraft(user.email || '');
+    }
+  }, [user.name, user.email]);
+
+  useEffect(() => {
+    if (!targetsTimerRef.current) {
+      setProteinTarget(settings.daily_protein_target);
+      setCalorieTarget(settings.daily_calorie_target);
+      setCarbsTarget(settings.daily_carbs_target);
+      setFatTarget(settings.daily_fat_target);
+      setWaterTarget(settings.daily_water_target_ml);
+    }
+  }, [
+    settings.daily_protein_target,
+    settings.daily_calorie_target,
+    settings.daily_carbs_target,
+    settings.daily_fat_target,
+    settings.daily_water_target_ml,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -78,8 +102,9 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
         });
         onUserUpdated(updated);
         setAutoSaveNote('saved');
-      } catch {
+      } catch (err: any) {
         setAutoSaveNote('idle');
+        onNotify(err.message || 'Could not auto-save profile', 'error');
       }
     }, 500);
   };
@@ -92,8 +117,9 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
         const updated = await api.patch<UserSettings>('/settings', patch);
         onSettingsUpdated(updated);
         setAutoSaveNote('saved');
-      } catch {
+      } catch (err: any) {
         setAutoSaveNote('idle');
+        onNotify(err.message || 'Could not auto-save targets', 'error');
       }
     }, 450);
   };
@@ -154,7 +180,8 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
 
   const handleRestoreFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
+    if (!file || restoringRef.current) return;
+    restoringRef.current = true;
     try {
       const text = await file.text();
       const parsed = JSON.parse(text);
@@ -164,6 +191,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
     } catch (err: any) {
       onNotify(err.message || 'Invalid backup file', 'error');
     } finally {
+      restoringRef.current = false;
       e.target.value = '';
     }
   };

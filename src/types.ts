@@ -10,6 +10,7 @@ export interface DashboardWidgets {
   personalRecords: boolean;
   upcomingWorkout: boolean;
   quickAccess: boolean;
+  welcomeDismissed?: boolean;
 }
 
 export interface PlannerRotationSlot {
@@ -21,6 +22,53 @@ export interface PlannerRotationSlot {
   alternateTitle: string;
   alternateExerciseIds: string[];
   notes: string;
+}
+
+export interface WorkoutMismatchInfo {
+  scheduleId: string;
+  scheduledDate: string;
+  plannedTitle: string;
+  plannedCategory: string;
+  plannedWorkoutDayId: string | null;
+  plannedExerciseCount: number;
+  performedSessionId: string;
+  performedTitle: string;
+  performedCategory: string;
+  performedWorkoutDayId: string | null;
+  performedExerciseIds: string[];
+  performedExerciseNames: string[];
+  matchingUpcomingSchedule?: {
+    id: string;
+    scheduled_date: string;
+    title: string;
+  } | null;
+}
+
+export interface ReschedulePreviewDay {
+  date: string;
+  weekdayShort: string;
+  isRestDay: boolean;
+  before: {
+    id: string | null;
+    title: string;
+    category: string;
+    status: 'planned' | 'rest' | 'missed' | 'completed' | 'none';
+    exerciseCount: number;
+  };
+  after: {
+    title: string;
+    category: string;
+    status: 'planned' | 'rest' | 'missed' | 'completed' | 'none';
+    exerciseCount: number;
+    changeNote?: string;
+  };
+  changed: boolean;
+}
+
+export interface FinishWorkoutResponse {
+  session: WorkoutSession;
+  newPrs: Array<{ exerciseId: string; exerciseName: string; maxWeight: number; reps: number }>;
+  mismatch: WorkoutMismatchInfo | null;
 }
 
 export interface PlannerConfig {
@@ -74,6 +122,53 @@ export interface ExerciseSet {
   notes: string;
 }
 
+export interface WorkoutMismatchInfo {
+  scheduleId: string;
+  scheduledDate: string;
+  plannedTitle: string;
+  plannedCategory: string;
+  plannedWorkoutDayId: string | null;
+  plannedExerciseCount: number;
+  performedSessionId: string;
+  performedTitle: string;
+  performedCategory: string;
+  performedWorkoutDayId: string | null;
+  performedExerciseIds: string[];
+  performedExerciseNames: string[];
+  matchingUpcomingSchedule?: {
+    id: string;
+    scheduled_date: string;
+    title: string;
+  } | null;
+}
+
+export interface ReschedulePreviewDay {
+  date: string;
+  weekdayShort: string;
+  isRestDay: boolean;
+  before: {
+    id: string | null;
+    title: string;
+    category: string;
+    status: 'planned' | 'rest' | 'missed' | 'completed' | 'none';
+    exerciseCount: number;
+  };
+  after: {
+    title: string;
+    category: string;
+    status: 'planned' | 'rest' | 'missed' | 'completed' | 'none';
+    exerciseCount: number;
+    changeNote?: string;
+  };
+  changed: boolean;
+}
+
+export interface FinishWorkoutResponse {
+  session: WorkoutSession;
+  newPrs: Array<{ exerciseId: string; exerciseName: string; maxWeight: number; reps: number }>;
+  mismatch: WorkoutMismatchInfo | null;
+}
+
 export interface PreviousExerciseSession {
   sessionId: string;
   sessionDate: string;
@@ -114,12 +209,28 @@ export interface Exercise {
   completedSessionsCount: number;
 }
 
+export interface RoutineExerciseTarget {
+  target_sets: number;
+  target_reps: number | null;
+  target_weight: number | null;
+  target_duration_seconds: number | null;
+  notes: string;
+}
+
+export interface DailyRoutineMeta {
+  estimated_duration_minutes: number | null;
+  exercises: Record<string, RoutineExerciseTarget>;
+}
+
 export interface WorkoutDayExerciseLink {
   id: string;
   workout_day_id: string;
   exercise_id: string;
   sort_order: number;
   target_sets: number;
+  target_reps?: number | null;
+  target_weight?: number | null;
+  target_duration_seconds?: number | null;
   notes: string;
   name: string;
   category: string;
@@ -137,6 +248,7 @@ export interface WorkoutDay {
   category: string;
   sort_order: number;
   notes: string;
+  estimated_duration_minutes?: number | null;
   created_at: string;
   exercises: WorkoutDayExerciseLink[];
 }
@@ -166,12 +278,14 @@ export interface SessionExercise {
   previousSession: PreviousExerciseSession | null;
   personalRecord: PersonalRecord | null;
   reminderDismissedForSessionId: string | null;
+  routineTargets?: RoutineExerciseTarget | null;
 }
 
 export interface WorkoutSession {
   id: string;
   user_id: string;
   workout_day_id: string | null;
+  schedule_id?: string | null;
   workout_day_name: string;
   category: string;
   status: 'in_progress' | 'completed';
@@ -220,6 +334,53 @@ export interface ExerciseProgressPoint {
   estimated1RM: number;
   sets: Array<{ set_number: number; weight: number | null; reps: number | null; is_pr: number }>;
   notes: string;
+}
+
+export interface WorkoutMismatchInfo {
+  scheduleId: string;
+  scheduledDate: string;
+  plannedTitle: string;
+  plannedCategory: string;
+  plannedWorkoutDayId: string | null;
+  plannedExerciseCount: number;
+  performedSessionId: string;
+  performedTitle: string;
+  performedCategory: string;
+  performedWorkoutDayId: string | null;
+  performedExerciseIds: string[];
+  performedExerciseNames: string[];
+  matchingUpcomingSchedule?: {
+    id: string;
+    scheduled_date: string;
+    title: string;
+  } | null;
+}
+
+export interface ReschedulePreviewDay {
+  date: string;
+  weekdayShort: string;
+  isRestDay: boolean;
+  before: {
+    id: string | null;
+    title: string;
+    category: string;
+    status: 'planned' | 'rest' | 'missed' | 'completed' | 'none';
+    exerciseCount: number;
+  };
+  after: {
+    title: string;
+    category: string;
+    status: 'planned' | 'rest' | 'missed' | 'completed' | 'none';
+    exerciseCount: number;
+    changeNote?: string;
+  };
+  changed: boolean;
+}
+
+export interface FinishWorkoutResponse {
+  session: WorkoutSession;
+  newPrs: Array<{ exerciseId: string; exerciseName: string; maxWeight: number; reps: number }>;
+  mismatch: WorkoutMismatchInfo | null;
 }
 
 export interface ExerciseProgressResponse {
